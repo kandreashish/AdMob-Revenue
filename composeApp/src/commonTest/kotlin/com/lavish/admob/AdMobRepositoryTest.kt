@@ -13,8 +13,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -733,5 +735,109 @@ class AdMobRepositoryTest {
         assertEquals(100.0, repo.accountSummary.value.todayRevenue)
         assertEquals(60.0, repo.todaySummary.value.todayRevenue)
         assertEquals(50.0, repo.todaySummary.value.deltaPercentage)
+    }
+
+    @Test
+    fun testBackgroundSyncTogglePersistsAndInvokesCallback() {
+        val settings = MapSettings()
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        assertTrue(repo.backgroundSyncEnabled.value)
+
+        var callbackValue: Boolean? = null
+        repo.onBackgroundSyncChanged = { callbackValue = it }
+
+        repo.setBackgroundSyncEnabled(false)
+        assertFalse(repo.backgroundSyncEnabled.value)
+        assertEquals(false, callbackValue)
+
+        // New instance restores persisted value
+        val repo2 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        assertFalse(repo2.backgroundSyncEnabled.value)
+
+        repo2.setBackgroundSyncEnabled(true)
+        assertTrue(repo2.backgroundSyncEnabled.value)
+    }
+
+    @Test
+    fun testHourlyLogAggregatesSameHourAndComputesDelta() {
+        val settings = MapSettings()
+        val json = Json { ignoreUnknownKeys = true }
+        val today = kotlin.time.Clock.System.now()
+            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val todayKey = today.toString().replace("-", "")
+
+        fun setTodayRevenue(rev: Double) {
+            val rows = listOf(AdMobReportRow(todayKey, "app1", "Game", "Banner", "US", rev, 1000, 20))
+            settings.putString("solarad_cache_report_rows", json.encodeToString(rows))
+        }
+
+        settings.putBoolean("solarad_is_logged_in", true)
+        settings.putString("solarad_user_name", "Log User")
+        settings.putString("solarad_publisher_id", "pub-log")
+        setTodayRevenue(10.0)
+
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        repo.setTimeRange(TimeRange.TODAY)
+        val tz = TimeZone.currentSystemDefault()
+        val hour9Ms = LocalDateTime(today.year, today.month, today.day, 9, 15).toInstant(tz).toEpochMilliseconds()
+        val hour9SecondMs = hour9Ms + 15 * 60_000L
+        val hour10Ms = hour9Ms + 60 * 60_000L
+
+        repo.recordHourlyLog(success = true, source = "background", nowMs = hour9Ms)
+        repo.recordHourlyLog(success = true, source = "background", nowMs = hour9SecondMs)
+        assertEquals(2, repo.hourlyLogs.value.size)
+        assertEquals(hour9Ms, repo.hourlyLogs.value[0].lastSyncTimestampMs)
+        assertEquals(10.0, repo.hourlyLogs.value[0].revenue)
+        assertEquals(10.0, repo.hourlyLogs.value[0].deltaFromPreviousHour)
+        assertEquals(hour9SecondMs, repo.hourlyLogs.value[1].lastSyncTimestampMs)
+        assertEquals(0.0, repo.hourlyLogs.value[1].deltaFromPreviousHour)
+
+        // Simulate next hour
+        repo.setCustomDailyGoal(100.0)
+        repo.recordHourlyLog(success = true, source = "foreground", nowMs = hour10Ms)
+        assertEquals(3, repo.hourlyLogs.value.size)
+        assertEquals(9, repo.hourlyLogs.value[0].hour)
+        assertEquals(10, repo.hourlyLogs.value[2].hour)
+        assertEquals(0.0, repo.hourlyLogs.value[2].deltaFromPreviousHour)
+    }
+
+    @Test
+    fun testHourlyLogRetainsRecentDaysAndPrunesOlderThan90Days() {
+        val settings = MapSettings()
+        val json = Json { ignoreUnknownKeys = true }
+        val today = kotlin.time.Clock.System.now()
+            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val yesterday = today.minus(1, DateTimeUnit.DAY)
+        val tooOld = today.minus(95, DateTimeUnit.DAY)
+
+        val storedLogs = listOf(
+            com.lavish.admob.model.HourlyLogEntry(
+                date = tooOld.toString(),
+                hour = 12,
+                revenue = 25.0,
+                deltaFromPreviousHour = 5.0,
+                impressions = 500,
+                clicks = 5,
+                ecpm = 5.0,
+                currencySymbol = "$",
+                lastSyncTimestampMs = 500L
+            ),
+            com.lavish.admob.model.HourlyLogEntry(
+                date = yesterday.toString(),
+                hour = 23,
+                revenue = 50.0,
+                deltaFromPreviousHour = 5.0,
+                impressions = 1000,
+                clicks = 10,
+                ecpm = 5.0,
+                currencySymbol = "$",
+                lastSyncTimestampMs = 1000L
+            )
+        )
+        settings.putString("solarad_hourly_logs", json.encodeToString(storedLogs))
+
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        assertEquals(1, repo.hourlyLogs.value.size)
+        assertEquals(yesterday.toString(), repo.hourlyLogs.value[0].date)
     }
 }

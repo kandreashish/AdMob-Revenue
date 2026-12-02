@@ -6,6 +6,9 @@ import com.lavish.admob.model.AnalyticsRange
 import com.lavish.admob.model.AnalyticsSummary
 import com.lavish.admob.model.AppMonetization
 import com.lavish.admob.model.AutoRefreshInterval
+import com.lavish.admob.model.BackgroundSyncInterval
+import com.lavish.admob.model.HourlyLogEntry
+import com.lavish.admob.model.SyncLogStatus
 import com.lavish.admob.model.ThemeMode
 import com.lavish.admob.model.TimeRange
 import com.lavish.admob.model.UserSession
@@ -61,6 +64,9 @@ class AdMobRepository(
         private const val KEY_CACHE_ROWS_HASH = "solarad_cache_report_rows_hash"
         private const val KEY_CACHE_REG_APPS_HASH = "solarad_cache_registered_apps_hash"
         private const val KEY_REPORT_PREFERENCES = "solarad_report_preferences"
+        private const val KEY_BACKGROUND_SYNC_ENABLED = "solarad_background_sync_enabled"
+        private const val KEY_BACKGROUND_SYNC_INTERVAL_MINUTES = "solarad_background_sync_interval_minutes"
+        private const val KEY_HOURLY_LOGS = "solarad_hourly_logs"
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -149,9 +155,11 @@ class AdMobRepository(
     /** Bumped on logout so in-flight fetches from the previous session are discarded. */
     @kotlin.concurrent.Volatile private var sessionGeneration: Int = 0
 
+    private fun reportingTimeZone(): TimeZone =
+        reportingTimeZoneId?.let { runCatching { TimeZone.of(it) }.getOrNull() } ?: TimeZone.currentSystemDefault()
+
     fun accountToday(): LocalDate {
-        val tz = reportingTimeZoneId?.let { runCatching { TimeZone.of(it) }.getOrNull() } ?: TimeZone.currentSystemDefault()
-        return Clock.System.now().toLocalDateTime(tz).date
+        return Clock.System.now().toLocalDateTime(reportingTimeZone()).date
     }
 
     private val _session = MutableStateFlow(
@@ -246,6 +254,106 @@ class AdMobRepository(
     )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _backgroundSyncEnabled = MutableStateFlow(
+        settings?.getBoolean(KEY_BACKGROUND_SYNC_ENABLED, true) ?: true
+    )
+    val backgroundSyncEnabled: StateFlow<Boolean> = _backgroundSyncEnabled.asStateFlow()
+
+    /** Platform hook (Android WorkManager) notified when the user toggles background sync. */
+    var onBackgroundSyncChanged: ((Boolean) -> Unit)? = null
+
+    fun setBackgroundSyncEnabled(enabled: Boolean) {
+        if (_backgroundSyncEnabled.value == enabled) return
+        _backgroundSyncEnabled.value = enabled
+        settings?.putBoolean(KEY_BACKGROUND_SYNC_ENABLED, enabled)
+        onBackgroundSyncChanged?.invoke(enabled)
+    }
+
+    private val _backgroundSyncInterval = MutableStateFlow(
+        BackgroundSyncInterval.fromMinutes(
+            settings?.getLong(KEY_BACKGROUND_SYNC_INTERVAL_MINUTES, BackgroundSyncInterval.MINUTES_15.minutes)
+                ?: BackgroundSyncInterval.MINUTES_15.minutes
+        )
+    )
+    val backgroundSyncInterval: StateFlow<BackgroundSyncInterval> = _backgroundSyncInterval.asStateFlow()
+
+    /** Platform hook (Android WorkManager) notified when the user changes the background sync interval. */
+    var onBackgroundSyncIntervalChanged: ((BackgroundSyncInterval) -> Unit)? = null
+
+    fun setBackgroundSyncInterval(interval: BackgroundSyncInterval) {
+        if (_backgroundSyncInterval.value == interval) return
+        _backgroundSyncInterval.value = interval
+        settings?.putLong(KEY_BACKGROUND_SYNC_INTERVAL_MINUTES, interval.minutes)
+        onBackgroundSyncIntervalChanged?.invoke(interval)
+    }
+
+    private fun loadHourlyLogs(): List<HourlyLogEntry> {
+        val cutoff = accountToday().minus(89, DateTimeUnit.DAY)
+        return loadCachedList<HourlyLogEntry>(KEY_HOURLY_LOGS)
+            .filter { entry ->
+                val d = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: return@filter false
+                d >= cutoff
+            }
+            .sortedWith(compareBy<HourlyLogEntry> { it.date }.thenBy { it.lastSyncTimestampMs })
+    }
+
+    private val _hourlyLogs = MutableStateFlow<List<HourlyLogEntry>>(loadHourlyLogs())
+    val hourlyLogs: StateFlow<List<HourlyLogEntry>> = _hourlyLogs.asStateFlow()
+
+    internal fun recordHourlyLog(
+        success: Boolean,
+        source: String,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds()
+    ) {
+        val tz = reportingTimeZone()
+        val localDateTime = kotlin.time.Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(tz)
+        val targetDate = localDateTime.date
+        val todayStr = targetDate.toString()
+        val cutoff = accountToday().minus(89, DateTimeUnit.DAY)
+        val currentHour = localDateTime.hour
+        val summary = _todaySummary.value
+        val currency = _session.value.currencySymbol.ifBlank { summary.currencySymbol }.ifBlank { "$" }
+
+        val retainedOtherDays = _hourlyLogs.value.filter { entry ->
+            if (entry.date == todayStr) return@filter false
+            val d = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: return@filter false
+            d >= cutoff
+        }
+        val todayEntries = _hourlyLogs.value.filter { it.date == todayStr }.toMutableList()
+        todayEntries.add(
+            HourlyLogEntry(
+                date = todayStr,
+                hour = currentHour,
+                revenue = summary.todayRevenue,
+                deltaFromPreviousHour = 0.0,
+                impressions = summary.impressions,
+                clicks = summary.clicks,
+                ecpm = summary.ecpm,
+                currencySymbol = currency,
+                lastSyncTimestampMs = nowMs,
+                syncCount = 1,
+                status = if (success) SyncLogStatus.SUCCESS else SyncLogStatus.FAILED,
+                source = source
+            )
+        )
+
+        val sortedToday = todayEntries.sortedBy { it.lastSyncTimestampMs }
+        var previousRevenue: Double? = null
+        val todayWithDeltas = sortedToday.map { entry ->
+            val delta = previousRevenue?.let { entry.revenue - it } ?: entry.revenue
+            previousRevenue = entry.revenue
+            entry.copy(deltaFromPreviousHour = delta)
+        }
+
+        val allRetained = (retainedOtherDays + todayWithDeltas)
+            .sortedWith(compareBy<HourlyLogEntry> { it.date }.thenBy { it.lastSyncTimestampMs })
+
+        _hourlyLogs.value = allRetained
+        runCatching {
+            settings?.putString(KEY_HOURLY_LOGS, json.encodeToString(allRetained))
+        }
+    }
+
     // Time of the last *successful* AdMob fetch; 0 = never synced. A stored value in the future
     // (device clock was moved back) is discarded so it can't show "just now" forever.
     private val _lastRefreshTimestampMs = MutableStateFlow(
@@ -310,9 +418,23 @@ class AdMobRepository(
 
         // If restored from persisted session with an access token, fetch real data in background
         if (_session.value.isLoggedIn && !currentAccessToken.isNullOrBlank()) {
+            // Must flip isRefreshing like refreshRealData(): otherwise the UI (Live Sync pill,
+            // pull-to-refresh spinner) never learns this startup sync is running, and since it
+            // occupies refreshJob, the auto-refresh single-flight check skips silently.
+            _isRefreshing.value = true
             refreshJob = scope.launch {
-                val token = currentAccessToken ?: return@launch
-                fetchAndApplyRealData(token, _session.value.userName, _session.value.email)
+                try {
+                    val token = currentAccessToken ?: return@launch
+                    fetchAndApplyRealData(token, _session.value.userName, _session.value.email)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (hasOfflineCache && isNetworkFailure(e)) {
+                        _isOffline.value = true
+                        recomputeSummary()
+                    }
+                } finally {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -713,11 +835,12 @@ class AdMobRepository(
         fallbackName: String = "",
         fallbackEmail: String = "",
         fallbackAvatarUrl: String? = null,
-        isLogin: Boolean = false
+        isLogin: Boolean = false,
+        source: String = "foreground"
     ) {
         diskCacheLoaded.await() // never let stale disk rows overwrite fresh network data
         fetchMutex.withLock {
-            fetchAndApplyLocked(token, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = true)
+            fetchAndApplyLocked(token, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = true, source = source)
         }
     }
 
@@ -736,7 +859,8 @@ class AdMobRepository(
         fallbackEmail: String,
         fallbackAvatarUrl: String?,
         isLogin: Boolean,
-        allowAuthRetry: Boolean
+        allowAuthRetry: Boolean,
+        source: String = "foreground"
     ) {
         val resolvedName = fallbackName.ifBlank { _session.value.userName }
         val resolvedEmail = fallbackEmail.ifBlank { _session.value.email }
@@ -803,6 +927,7 @@ class AdMobRepository(
             }
 
             saveToOfflineCache(payload, token)
+            recordHourlyLog(success = true, source = source)
         } else {
             val ex = realResult.exceptionOrNull()
             val err = ex?.message ?: "AdMob API request failed"
@@ -816,7 +941,7 @@ class AdMobRepository(
                 val freshToken = refreshTokenOnce(token)
                 if (!freshToken.isNullOrBlank() && freshToken != token) {
                     // Exactly one retry; a second 401 falls through to the error path below
-                    fetchAndApplyLocked(freshToken, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = false)
+                    fetchAndApplyLocked(freshToken, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = false, source = source)
                     return
                 }
             }
@@ -827,6 +952,7 @@ class AdMobRepository(
             } else {
                 _authError.value = err
             }
+            recordHourlyLog(success = false, source = source)
             runCatching { onSyncResult?.invoke(false) }
         }
     }
@@ -838,7 +964,24 @@ class AdMobRepository(
             return
         }
         if (refreshJob?.isActive == true) return // single-flight: a refresh is already running
-        tracker.trackRefreshTriggered("Dashboard", "Manual / Live Sync", _isOffline.value)
+        val currentSummary = _todaySummary.value
+        tracker.trackRefreshTriggered(
+            tab = "Dashboard",
+            triggerMethod = "Manual / Live Sync",
+            isOffline = _isOffline.value,
+            todayRevenue = currentSummary.todayRevenue,
+            yesterdayRevenue = currentSummary.yesterdayRevenue,
+            dailyGoal = currentSummary.dailyGoal,
+            dailyGoalProgress = currentSummary.dailyGoalProgress,
+            deltaAmount = currentSummary.deltaAmount,
+            deltaPercentage = currentSummary.deltaPercentage,
+            ecpm = currentSummary.ecpm,
+            impressions = currentSummary.impressions,
+            clicks = currentSummary.clicks,
+            currency = currentSummary.currencyCode.ifBlank { "USD" },
+            appsCount = _allApps.value.size,
+            topEarningAppName = _allApps.value.maxByOrNull { it.todayRevenue }?.name
+        )
         _isRefreshing.value = true
         _authError.value = null
         refreshJob = scope.launch {
@@ -864,14 +1007,18 @@ class AdMobRepository(
      * Suspends until a fresh AdMob fetch completes (for background workers / widgets).
      * Returns true if new data was fetched and applied.
      */
-    suspend fun refreshForBackground(): Boolean {
+    suspend fun refreshForBackground(source: String = "background"): Boolean {
         val token = currentAccessToken?.takeIf { it.isNotBlank() }
             ?: try { tokenRefresher?.invoke() } catch (_: Exception) { null }?.also { updateAccessToken(it) }
-        if (token.isNullOrBlank()) return false
+        if (token.isNullOrBlank()) {
+            recordHourlyLog(success = false, source = source)
+            return false
+        }
         return try {
-            fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl)
+            fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl, source = source)
             !_isOffline.value
         } catch (_: Exception) {
+            recordHourlyLog(success = false, source = source)
             false
         }
     }
@@ -918,7 +1065,9 @@ class AdMobRepository(
             remove(KEY_REFRESH_TOKEN)
             remove(KEY_REPORTING_TZ)
             remove(KEY_REPORT_PREFERENCES)
+            remove(KEY_HOURLY_LOGS)
         }
+        _hourlyLogs.value = emptyList()
         _customDailyGoal.value = null
         _lastRefreshTimestampMs.value = 0L // next account must not inherit the old "last synced"
         _isOffline.value = false

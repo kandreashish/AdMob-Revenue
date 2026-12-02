@@ -220,7 +220,7 @@ fun TodayScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 80.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         // Top Header (AdMob Brand Header)
         item {

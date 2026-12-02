@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -33,6 +34,7 @@ import com.lavish.admob.crashlytics.AdCrashlytics
 import com.lavish.admob.data.AdMobRepository
 import com.lavish.admob.data.initAndroidSettings
 import com.lavish.admob.lockscreen.LockscreenEarningsNotification
+import com.lavish.admob.sync.DataSyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,12 +80,27 @@ internal object RepositoryHolder {
                         if (!session.isLoggedIn) com.lavish.admob.widget.EarningsWidgets.clearSync(app)
                         com.lavish.admob.widget.EarningsWidgets.update(app, summary, session)
                     }
+                    repo.onBackgroundSyncChanged = { enabled ->
+                        if (enabled && repo.session.value.isLoggedIn) {
+                            runCatching { DataSyncWorker.schedule(app, repo.backgroundSyncInterval.value.minutes) }
+                        } else {
+                            runCatching { DataSyncWorker.cancel(app) }
+                        }
+                    }
+                    repo.onBackgroundSyncIntervalChanged = { interval ->
+                        if (repo.backgroundSyncEnabled.value && repo.session.value.isLoggedIn) {
+                            runCatching { DataSyncWorker.schedule(app, interval.minutes, replace = true) }
+                        }
+                    }
                     instance = repo
                     com.lavish.admob.widget.EarningsWidgets.watchNetwork(app)
                     // Widgets placed before the periodic job existed (or whose job was wiped by an app
                     // update / force-stop / "clear data") never got onEnabled again, so they never
                     // auto-synced. Re-arm on every process start; KEEP makes this a no-op if scheduled.
                     runCatching { com.lavish.admob.widget.EarningsWidgets.ensurePeriodic(app) }
+                    if (repo.session.value.isLoggedIn && repo.backgroundSyncEnabled.value) {
+                        runCatching { DataSyncWorker.schedule(app, repo.backgroundSyncInterval.value.minutes) }
+                    }
                 }
             }
         }
@@ -171,6 +188,9 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@MainActivity, "Signed in as $name", Toast.LENGTH_SHORT).show()
                     repository.loginWithOAuthToken(name, email, token, photoUrl)
+                    if (repository.backgroundSyncEnabled.value) {
+                        DataSyncWorker.schedule(applicationContext, repository.backgroundSyncInterval.value.minutes)
+                    }
                 }
                 AdCrashlytics.setUserId(email)
                 BubbleFirebase.linkGoogleAccount(account)
@@ -237,7 +257,14 @@ class MainActivity : ComponentActivity() {
         BubbleEntitlementManager.start(applicationContext)
         BubbleBillingManager.init(applicationContext)
         com.lavish.admob.platform.PlatformSlots.todayBanner = { com.lavish.admob.bubble.BubbleTodayBanner() }
-        com.lavish.admob.platform.PlatformSlots.settingsRow = { com.lavish.admob.bubble.BubbleSettingsRow() }
+        com.lavish.admob.platform.PlatformSlots.settingsRow = {
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+            ) {
+                com.lavish.admob.bubble.BubbleSettingsRow()
+                com.lavish.admob.sync.BackgroundSyncSettingsCard(repository)
+            }
+        }
         lifecycleScope.launch {
             BubbleEntitlementManager.access.collect { access ->
                 LockscreenEarningsNotification.enforceEntitlement(applicationContext, access)
@@ -299,6 +326,7 @@ class MainActivity : ComponentActivity() {
                     }
                     EarningsBubbleService.stop(this@MainActivity)
                     LockscreenEarningsNotification.disable(this@MainActivity)
+                    DataSyncWorker.cancel(this@MainActivity)
                     BubbleFirebase.signOut()
                     AdCrashlytics.clearUserId()
                     repository.logout()

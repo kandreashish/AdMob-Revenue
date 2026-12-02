@@ -43,6 +43,20 @@ enum class AutoRefreshInterval(val seconds: Int, val label: String) {
     }
 }
 
+enum class BackgroundSyncInterval(val minutes: Long, val label: String) {
+    MINUTES_15(15L, "15m"),
+    MINUTES_30(30L, "30m"),
+    HOUR_1(60L, "1h"),
+    HOURS_3(180L, "3h"),
+    HOURS_6(360L, "6h"),
+    HOURS_12(720L, "12h");
+
+    companion object {
+        fun fromMinutes(minutes: Long): BackgroundSyncInterval =
+            entries.find { it.minutes == minutes } ?: MINUTES_15
+    }
+}
+
 @Serializable
 data class AdFormatMetric(
     val formatName: String,
@@ -181,6 +195,28 @@ fun maskPublisherId(publisherId: String): String {
     val dashCount = body.length - keepCount
     return prefix + body.take(keepCount) + "-".repeat(dashCount)
 }
+
+@Serializable
+enum class SyncLogStatus {
+    SUCCESS,
+    FAILED
+}
+
+@Serializable
+data class HourlyLogEntry(
+    val date: String,
+    val hour: Int,
+    val revenue: Double,
+    val deltaFromPreviousHour: Double,
+    val impressions: Int,
+    val clicks: Int,
+    val ecpm: Double,
+    val currencySymbol: String,
+    val lastSyncTimestampMs: Long,
+    val syncCount: Int = 1,
+    val status: SyncLogStatus = SyncLogStatus.SUCCESS,
+    val source: String = "foreground"
+)
 
 const val APP_VERSION_NAME = "0.1.3"
 const val APP_VERSION = "v$APP_VERSION_NAME"

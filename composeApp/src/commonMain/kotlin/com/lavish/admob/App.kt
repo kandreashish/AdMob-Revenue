@@ -1,6 +1,7 @@
 package com.lavish.admob
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.SizeTransform
@@ -193,6 +194,19 @@ fun App(
         if (isAppLoading) {
             delay(850L)
             isAppLoading = false
+        }
+    }
+
+    // Live Sync pill visibility. Hoisted out of the dashboard branch because the startup
+    // auto-refresh fires while the splash is still showing: a sync that starts (or even
+    // finishes) behind the splash keeps the pill pending, then shows it once the UI is up.
+    var showSyncPill by remember { mutableStateOf(false) }
+    LaunchedEffect(isRefreshing, isAppLoading) {
+        if (isRefreshing) {
+            showSyncPill = true
+        } else if (showSyncPill && !isAppLoading) {
+            delay(900L)
+            showSyncPill = false
         }
     }
 
@@ -481,9 +495,11 @@ fun App(
                                 val summary by repository.accountSummary.collectAsState()
                                 val reportApps by repository.allApps.collectAsState()
                                 val reportPreferences by repository.reportPreferences.collectAsState()
+                                val hourlyLogs by repository.hourlyLogs.collectAsState()
                                 ReportsScreen(
                                     rows = reportRows,
                                     apps = reportApps,
+                                    hourlyLogs = hourlyLogs,
                                     today = remember(reportRows, summary.lastSyncTime) { repository.accountToday() },
                                     currencySymbol = session.currencySymbol,
                                     currencyCode = session.currencyCode,
@@ -542,18 +558,13 @@ fun App(
                     }
 
                     // Floating Live Sync notification pill
-                    var showSyncPill by remember { mutableStateOf(false) }
-                    LaunchedEffect(isRefreshing) {
-                        if (isRefreshing) {
-                            showSyncPill = true
-                        } else if (showSyncPill) {
-                            delay(600L)
-                            showSyncPill = false
-                        }
-                    }
+                    // State is hoisted (see showSyncPill above) so syncs that start during the
+                    // splash still surface. Start from "hidden" so the pill animates in on first show.
+                    val syncPillState = remember { MutableTransitionState(false) }
+                    syncPillState.targetState = showSyncPill
 
                     AnimatedVisibility(
-                        visible = showSyncPill,
+                        visibleState = syncPillState,
                         enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                         modifier = Modifier

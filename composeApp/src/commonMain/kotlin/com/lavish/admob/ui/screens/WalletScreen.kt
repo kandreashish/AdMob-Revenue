@@ -84,7 +84,7 @@ fun WalletScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 80.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         // 1. Header
         item {

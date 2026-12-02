@@ -440,7 +440,7 @@ class MixpanelTracker(
     /**
      * Track today's earnings & account performance metrics.
      */
-    fun trackRevenueSnapshot(
+    private fun buildRevenueProperties(
         todayRevenue: Double,
         yesterdayRevenue: Double,
         dailyGoal: Double,
@@ -451,9 +451,9 @@ class MixpanelTracker(
         impressions: Int,
         clicks: Int,
         currency: String,
-        appsCount: Int = 0,
-        topEarningAppName: String? = null
-    ) {
+        appsCount: Int,
+        topEarningAppName: String?
+    ): MutableMap<String, Any?> {
         val props = mutableMapOf<String, Any?>(
             "today_revenue" to todayRevenue,
             "yesterday_revenue" to yesterdayRevenue,
@@ -468,6 +468,37 @@ class MixpanelTracker(
             "apps_count" to appsCount
         )
         topEarningAppName?.let { props["top_earning_app"] = it }
+        return props
+    }
+
+    fun trackRevenueSnapshot(
+        todayRevenue: Double,
+        yesterdayRevenue: Double,
+        dailyGoal: Double,
+        dailyGoalProgress: Float,
+        deltaAmount: Double,
+        deltaPercentage: Double,
+        ecpm: Double,
+        impressions: Int,
+        clicks: Int,
+        currency: String,
+        appsCount: Int = 0,
+        topEarningAppName: String? = null
+    ) {
+        val props = buildRevenueProperties(
+            todayRevenue = todayRevenue,
+            yesterdayRevenue = yesterdayRevenue,
+            dailyGoal = dailyGoal,
+            dailyGoalProgress = dailyGoalProgress,
+            deltaAmount = deltaAmount,
+            deltaPercentage = deltaPercentage,
+            ecpm = ecpm,
+            impressions = impressions,
+            clicks = clicks,
+            currency = currency,
+            appsCount = appsCount,
+            topEarningAppName = topEarningAppName
+        )
 
         track("Revenue: Today Earnings Synced", props)
 
@@ -524,15 +555,41 @@ class MixpanelTracker(
     /**
      * Track user or auto refresh data.
      */
-    fun trackRefreshTriggered(tab: String, triggerMethod: String, isOffline: Boolean) {
-        track(
-            "Dashboard: Data Refresh Triggered",
-            mapOf(
-                "current_tab" to tab,
-                "trigger_method" to triggerMethod,
-                "is_offline" to isOffline
-            )
+    fun trackRefreshTriggered(
+        tab: String,
+        triggerMethod: String,
+        isOffline: Boolean,
+        todayRevenue: Double = 0.0,
+        yesterdayRevenue: Double = 0.0,
+        dailyGoal: Double = 0.0,
+        dailyGoalProgress: Float = 0f,
+        deltaAmount: Double = 0.0,
+        deltaPercentage: Double = 0.0,
+        ecpm: Double = 0.0,
+        impressions: Int = 0,
+        clicks: Int = 0,
+        currency: String = "USD",
+        appsCount: Int = 0,
+        topEarningAppName: String? = null
+    ) {
+        val props = buildRevenueProperties(
+            todayRevenue = todayRevenue,
+            yesterdayRevenue = yesterdayRevenue,
+            dailyGoal = dailyGoal,
+            dailyGoalProgress = dailyGoalProgress,
+            deltaAmount = deltaAmount,
+            deltaPercentage = deltaPercentage,
+            ecpm = ecpm,
+            impressions = impressions,
+            clicks = clicks,
+            currency = currency,
+            appsCount = appsCount,
+            topEarningAppName = topEarningAppName
         )
+        props["current_tab"] = tab
+        props["trigger_method"] = triggerMethod
+        props["is_offline"] = isOffline
+        track("Dashboard: Data Refresh Triggered", props)
     }
 
     /**

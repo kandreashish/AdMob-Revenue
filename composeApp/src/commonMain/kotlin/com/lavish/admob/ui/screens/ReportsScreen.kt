@@ -1,5 +1,6 @@
 package com.lavish.admob.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,13 +20,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +76,8 @@ import com.lavish.admob.theme.CoralCrimson
 import com.lavish.admob.theme.SolarAmber
 import com.lavish.admob.theme.SolarTheme
 import com.lavish.admob.model.AppMonetization
+import com.lavish.admob.model.HourlyLogEntry
+import com.lavish.admob.model.SyncLogStatus
 import com.lavish.admob.data.ReportLine
 import com.lavish.admob.data.ReportPreferences
 import com.lavish.admob.ui.components.AppIcon
@@ -82,8 +89,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.time.Instant
 
 /**
  * AdMob-console-style Reports: pick a date range + dimension, filter by app / ad format,
@@ -94,6 +104,7 @@ fun ReportsScreen(
     rows: List<AdMobReportRow>,
     today: LocalDate,
     apps: List<AppMonetization> = emptyList(),
+    hourlyLogs: List<HourlyLogEntry> = emptyList(),
     currencySymbol: String,
     currencyCode: String,
     accountName: String = "My AdMob",
@@ -132,6 +143,13 @@ fun ReportsScreen(
     if (showCtrInfo) CtrWarningDialog(onDismiss = { showCtrInfo = false })
 
     val range = runCatching { ReportDateRange.valueOf(rangeName) }.getOrDefault(ReportDateRange.LAST_7_DAYS)
+    val (windowStart, windowEnd) = remember(range, today) { range.window(today) }
+    val periodHourlyLogs = remember(hourlyLogs, windowStart, windowEnd) {
+        hourlyLogs.filter { entry ->
+            val d = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: return@filter false
+            d in windowStart..windowEnd
+        }.sortedByDescending { it.lastSyncTimestampMs }
+    }
     val dimensions = dimensionNames.split(',').filter { it.isNotBlank() }
         .mapNotNull { runCatching { ReportDimension.valueOf(it) }.getOrNull() }
         .ifEmpty { listOf(ReportDimension.DATE) }
@@ -181,7 +199,7 @@ fun ReportsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 96.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         item {
             SolarHeader(
@@ -420,10 +438,18 @@ fun ReportsScreen(
         }
 
         item {
+            Spacer(Modifier.height(12.dp))
+            ReportsHourlyLogCard(
+                range = range,
+                hourlyLogs = periodHourlyLogs
+            )
+        }
+
+        item {
             Text(
                 "Based on synced data for the last 90 days (account reporting time zone). " +
                     "Requests and match rate appear after the next sync. Ad unit data fills in after the next full sync. " +
-                    "Hourly breakdowns aren't available through the AdMob API.",
+                    "Hourly logs are recorded locally on each sync.",
                 fontSize = 11.sp,
                 color = SolarTheme.colors.textMuted,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
@@ -791,4 +817,174 @@ internal fun formatMetric(m: ReportMetric, v: Double, symbol: String, requestDat
     ReportMetric.REQUESTS, ReportMetric.MATCHED_REQUESTS -> if (requestData) groupThousands(v.roundToLong()) else "—"
     ReportMetric.CTR -> "${formatAmount(v)}%"
     ReportMetric.IMPRESSIONS, ReportMetric.CLICKS -> groupThousands(v.roundToLong())
+}
+
+@Composable
+private fun ReportsHourlyLogCard(
+    range: ReportDateRange,
+    hourlyLogs: List<HourlyLogEntry>
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val isSingleDay = range == ReportDateRange.TODAY || range == ReportDateRange.YESTERDAY
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = SolarTheme.colors.cardBackground,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = SolarAmber,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Hourly Log (${range.label})",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SolarTheme.colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = SolarTheme.colors.surfaceVariant,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = if (hourlyLogs.isEmpty()) "No logs" else "${hourlyLogs.size} logs",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SolarTheme.colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Collapse hourly log" else "Expand hourly log",
+                        tint = SolarTheme.colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                ) {
+                    HorizontalDivider(color = SolarTheme.colors.borderSubtle)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (hourlyLogs.isEmpty()) {
+                        Text(
+                            text = "No hourly snapshots recorded for ${range.label}.",
+                            fontSize = 12.sp,
+                            color = SolarTheme.colors.textSecondary,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    } else {
+                        hourlyLogs.forEachIndexed { index, entry ->
+                            ReportsHourlyLogRow(entry = entry, showDate = !isSingleDay)
+                            if (index < hourlyLogs.lastIndex) {
+                                HorizontalDivider(
+                                    color = SolarTheme.colors.borderSubtle.copy(alpha = 0.6f),
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportsHourlyLogRow(
+    entry: HourlyLogEntry,
+    showDate: Boolean
+) {
+    val timeStr = remember(entry.lastSyncTimestampMs) {
+        val dt = Instant.fromEpochMilliseconds(entry.lastSyncTimestampMs)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
+        val h12 = if (dt.hour % 12 == 0) 12 else dt.hour % 12
+        val ampm = if (dt.hour < 12) "AM" else "PM"
+        "$h12:${dt.minute.toString().padStart(2, '0')} $ampm"
+    }
+    val titleText = if (showDate) "${entry.date} · $timeStr" else timeStr
+    val isSuccess = entry.status == SyncLogStatus.SUCCESS
+    val isPositiveDelta = entry.deltaFromPreviousHour >= 0.0
+    val deltaColor = if (isPositiveDelta) BotanicalGreen else CoralCrimson
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(if (isSuccess) BotanicalGreen else CoralCrimson, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = titleText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SolarTheme.colors.textPrimary
+                )
+                Text(
+                    text = "${entry.source} • ${if (isSuccess) "synced" else "failed"}",
+                    fontSize = 11.sp,
+                    color = SolarTheme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "${entry.currencySymbol}${formatAmount(entry.revenue)}",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = SolarTheme.colors.textPrimary
+            )
+            Text(
+                text = "${if (isPositiveDelta) "+" else "-"}${entry.currencySymbol}${formatAmount(abs(entry.deltaFromPreviousHour))}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = deltaColor
+            )
+        }
+    }
 }

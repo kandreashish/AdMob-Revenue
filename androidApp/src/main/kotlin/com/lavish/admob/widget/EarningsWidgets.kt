@@ -272,16 +272,19 @@ object EarningsWidgets {
                     val pct = summary.deltaPercentage
                     val arrow = if (pct >= 0) "▲" else "▼"
                     setTextViewText(R.id.w_delta, "$arrow ${"%.1f".format(abs(pct))}%")
+                    setInt(R.id.w_delta, "setBackgroundResource",
+                        if (pct >= 0) R.drawable.widget_pill_up else R.drawable.widget_pill_down)
                     setTextViewText(R.id.w_yesterday, "Yesterday ${cur}${formatAmount(summary.yesterdayRevenue)}")
                     val progress = (summary.dailyGoalProgress * 100).roundToInt().coerceIn(0, 100)
                     setProgressBar(R.id.w_goal, 100, progress, false)
                     setTextViewText(R.id.w_goal_label, "$progress% of ${cur}${formatAmount(summary.dailyGoal)} goal")
-                    setTextViewText(R.id.w_impr, "Impr\n${summary.impressions}")
-                    setTextViewText(R.id.w_ecpm, "eCPM\n${cur}${"%.2f".format(summary.ecpm)}")
-                    setTextViewText(R.id.w_clicks, "Clicks\n${summary.clicks}")
+                    setTextViewText(R.id.w_impr, statLabel("Impr", "${summary.impressions}"))
+                    setTextViewText(R.id.w_ecpm, statLabel("eCPM", "${cur}${"%.2f".format(summary.ecpm)}"))
+                    setTextViewText(R.id.w_clicks, statLabel("Clicks", "${summary.clicks}"))
                     setTextViewText(R.id.w_sync, syncedLabel(app))
                 } else {
                     setTextViewText(R.id.w_delta, "")
+                    setInt(R.id.w_delta, "setBackgroundResource", 0)
                     setTextViewText(R.id.w_yesterday, if (locked) "Unlock forever in AdDash to use this widget" else "Open AdDash to sign in")
                     setTextViewText(R.id.w_goal_label, "")
                     setTextViewText(R.id.w_impr, ""); setTextViewText(R.id.w_ecpm, ""); setTextViewText(R.id.w_clicks, "")
@@ -400,3 +403,13 @@ class EarningsWidgetWorker(context: Context, params: WorkerParameters) : Corouti
         return if (ok || runAttemptCount >= 3) Result.success() else Result.retry()
     }
 }
+
+/** "Label\nValue": small muted label above a bold value (spans survive RemoteViews). */
+private fun statLabel(label: String, value: String): CharSequence =
+    android.text.SpannableStringBuilder().apply {
+        append(label, android.text.style.RelativeSizeSpan(0.85f), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("\n")
+        val start = length
+        append(value)
+        setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
