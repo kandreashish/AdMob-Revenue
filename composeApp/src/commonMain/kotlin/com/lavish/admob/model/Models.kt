@@ -218,7 +218,7 @@ data class HourlyLogEntry(
     val source: String = "foreground"
 )
 
-const val APP_VERSION_NAME = "0.1.3"
+const val APP_VERSION_NAME = AppBuildConfig.VERSION_NAME
 const val APP_VERSION = "v$APP_VERSION_NAME"
 
 

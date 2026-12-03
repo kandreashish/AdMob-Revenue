@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -268,6 +270,8 @@ fun AppDetailScreen(
     reportRows: List<AdMobReportRow>,
     initialTimeRange: TimeRange? = TimeRange.TODAY,
     currencySymbol: String = "$",
+    isHidden: Boolean = false,
+    onToggleHide: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     var selectedHorizon by remember(app.id, initialTimeRange) {
@@ -457,6 +461,27 @@ fun AppDetailScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    if (onToggleHide != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = onToggleHide,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isHidden) SolarTheme.colors.primaryContainer
+                                    else SolarTheme.colors.surfaceVariant
+                                )
+                        ) {
+                            Icon(
+                                imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                contentDescription = if (isHidden) "Unhide app" else "Hide app",
+                                tint = if (isHidden) SolarAmber else SolarTheme.colors.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -466,48 +491,37 @@ fun AppDetailScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
-                    .padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(14.dp),
+                    .height(38.dp)
+                    .padding(horizontal = 12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = SolarTheme.colors.surfaceVariant,
-                border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle),
-                shadowElevation = if (SolarTheme.colors.isDark) 0.dp else 1.dp
+                border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(3.dp),
+                        .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     val pc = SolarTheme.colors.primaryContainer
                     val activeBgGradient = remember(pc) { Brush.horizontalGradient(colors = listOf(pc, pc)) }
                     DetailTimeHorizon.entries.forEach { horizon ->
                         val isSelected = horizon == selectedHorizon
-                        val elevation by animateDpAsState(
-                            targetValue = if (isSelected) 2.dp else 0.dp,
-                            animationSpec = spring(stiffness = 500f)
-                        )
                         val activeContentColor = if (SolarTheme.colors.isDark) SolarTheme.colors.onPrimaryContainer else com.lavish.admob.theme.AdMobSelectedText
 
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .shadow(
-                                    elevation = elevation,
-                                    shape = RoundedCornerShape(11.dp),
-                                    ambientColor = Color.Transparent,
-                                    spotColor = Color.Transparent
-                                )
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
                                     selectedHorizon = horizon
                                 },
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = Color.Transparent
                         ) {
                             Box(
@@ -587,7 +601,7 @@ fun AppDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         // Hero KPI Revenue Card for this app
@@ -601,21 +615,15 @@ fun AppDetailScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 3.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.05f)
-                    )
-                    .border(1.dp, SolarAmber.copy(alpha = 0.4f), RoundedCornerShape(22.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarAmber.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(22.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .background(heroGlow)
-                        .padding(18.dp)
+                        .padding(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -714,7 +722,7 @@ fun AppDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         // SECTION: What Ads (Ad Format Breakdown)
@@ -722,7 +730,7 @@ fun AppDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -764,11 +772,11 @@ fun AppDetailScreen(
                 } else {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = SolarTheme.colors.cardBackground,
                         border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             formatList.forEach { formatItem ->
                                 Column {
                                     Row(
@@ -842,7 +850,7 @@ fun AppDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         // SECTION: Which Country (Geographic Breakdown)
@@ -850,7 +858,7 @@ fun AppDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -913,13 +921,13 @@ fun AppDetailScreen(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = SolarTheme.colors.cardBackground,
                         border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             displayedCountries.forEachIndexed { index, country ->
                                 Row(
@@ -991,7 +999,7 @@ fun AppDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         // SECTION: What Time (Daily Performance Timeline)
@@ -999,7 +1007,7 @@ fun AppDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1041,13 +1049,13 @@ fun AppDetailScreen(
                 } else {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = SolarTheme.colors.cardBackground,
                         border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             dailyList.forEachIndexed { index, day ->
                                 val barFraction = (day.earnings / maxDailyEarnings).toFloat().coerceIn(0.04f, 1f)

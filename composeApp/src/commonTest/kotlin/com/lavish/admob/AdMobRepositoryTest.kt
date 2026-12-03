@@ -11,6 +11,7 @@ import com.lavish.admob.model.TimeRange
 import com.lavish.admob.model.maskPublisherId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -839,5 +840,48 @@ class AdMobRepositoryTest {
         val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
         assertEquals(1, repo.hourlyLogs.value.size)
         assertEquals(yesterday.toString(), repo.hourlyLogs.value[0].date)
+    }
+
+    @Test
+    fun testSetCustomDailyGoalUpdatesTodaySummaryWhenReportRowsEmpty() {
+        val settings = MapSettings()
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+
+        repo.setCustomDailyGoal(250.0)
+
+        assertEquals(250.0, repo.accountSummary.value.dailyGoal)
+        assertEquals(250.0, repo.todaySummary.value.dailyGoal)
+        assertTrue(repo.todaySummary.value.isCustomGoal)
+    }
+
+    @Test
+    fun testRefreshForBackgroundReturnsFalseWhenTokenMissing() {
+        val settings = MapSettings()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = scope)
+        repo.tokenRefresher = { null }
+
+        var result: Boolean? = null
+        scope.launch {
+            result = repo.refreshForBackground(source = "background")
+        }
+
+        assertEquals(false, result)
+        assertEquals(1, repo.hourlyLogs.value.size)
+        assertEquals(com.lavish.admob.model.SyncLogStatus.FAILED, repo.hourlyLogs.value.first().status)
+    }
+
+    @Test
+    fun testLogoutResetsSessionRefreshingAndHiddenApps() {
+        val settings = MapSettings()
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        repo.toggleAppHidden("app-1")
+        assertTrue("app-1" in repo.hiddenAppIds.value)
+
+        repo.logout()
+
+        assertEquals(false, repo.session.value.isLoggedIn)
+        assertEquals(false, repo.isRefreshing.value)
+        assertTrue(repo.hiddenAppIds.value.isEmpty())
     }
 }

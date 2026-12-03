@@ -86,9 +86,9 @@ fun SolarTimeHorizonSelector(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items.forEach { item ->
                 val isSelected = item.range == selectedRange
@@ -108,7 +108,7 @@ fun SolarTimeHorizonSelector(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .height(30.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },

@@ -975,7 +975,7 @@ class AdMobApiClient(
             val yesterdayStr = formatDateKey(today.minus(1, DateTimeUnit.DAY))
             val days7 = keyRange(today, 6, 0)
             val days30 = keyRange(today, 29, 0)
-            val customStartStr = if (customStartDate != null) formatDateKey(customStartDate) else formatDateKey(today.minus(30, DateTimeUnit.DAY))
+            val customStartStr = if (customStartDate != null) formatDateKey(customStartDate) else formatDateKey(today.minus(29, DateTimeUnit.DAY))
             val customEndStr = if (customEndDate != null) formatDateKey(customEndDate) else todayStr
             val monthStartStr = formatDateKey(LocalDate(today.year, today.month, 1))
             val (curStart, curEnd) = rangeWindow(range, today, customStartDate, customEndDate)
@@ -1018,8 +1018,9 @@ class AdMobApiClient(
                 val periodRev = roundTwoDecimals(activeRows.sumOf { it.earnings })
                 val yestRev = roundTwoDecimals(yesterdayRows.sumOf { it.earnings })
                 val delta = roundTwoDecimals(periodRev - yestRev)
-                val totalImp = activeRows.sumOf { it.impressions }
-                val avgEcpm = if (totalImp > 0) roundTwoDecimals((periodRev / totalImp) * 1000.0) else 0.0
+                val totalImpLong = activeRows.sumOf { it.impressions.toLong() }
+                val totalImp = totalImpLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val avgEcpm = if (totalImpLong > 0L) roundTwoDecimals((periodRev / totalImpLong) * 1000.0) else 0.0
 
                 // Build ad format breakdown for this app
                 // If the selected range has activity, use activeRows; otherwise fallback to app's recent rows so formats aren't blank
@@ -1029,8 +1030,9 @@ class AdMobApiClient(
 
                 val formats = formatGroups.map { (formatName, fRows) ->
                     val fRev = roundTwoDecimals(fRows.sumOf { it.earnings })
-                    val fImp = fRows.sumOf { it.impressions }
-                    val fEcpm = if (fImp > 0) roundTwoDecimals((fRev / fImp) * 1000.0) else 0.0
+                    val fImpLong = fRows.sumOf { it.impressions.toLong() }
+                    val fImp = fImpLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val fEcpm = if (fImpLong > 0L) roundTwoDecimals((fRev / fImpLong) * 1000.0) else 0.0
                     val share = roundOneDecimal((fRev / sourceRev) * 100.0)
                     AdFormatMetric(
                         formatName = formatName,
@@ -1086,8 +1088,9 @@ class AdMobApiClient(
                     val filteredRows = rows.filter { it.date in dateRange }
 
                     val totalRev = roundTwoDecimals(filteredRows.sumOf { it.earnings })
-                    val totalImp = filteredRows.sumOf { it.impressions }
-                    val avgEcpm = if (totalImp > 0) roundTwoDecimals((totalRev / totalImp) * 1000.0) else 0.0
+                    val totalImpLong = filteredRows.sumOf { it.impressions.toLong() }
+                    val totalImp = totalImpLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val avgEcpm = if (totalImpLong > 0L) roundTwoDecimals((totalRev / totalImpLong) * 1000.0) else 0.0
 
                     val revByDate = HashMap<String, Double>()
                     filteredRows.forEach { revByDate[it.date] = (revByDate[it.date] ?: 0.0) + it.earnings }
@@ -1130,8 +1133,9 @@ class AdMobApiClient(
                     val filteredRows = rows.filter { it.date in dateRange }
 
                     val totalRev = roundTwoDecimals(filteredRows.sumOf { it.earnings })
-                    val totalImp = filteredRows.sumOf { it.impressions }
-                    val avgEcpm = if (totalImp > 0) roundTwoDecimals((totalRev / totalImp) * 1000.0) else 0.0
+                    val totalImpLong = filteredRows.sumOf { it.impressions.toLong() }
+                    val totalImp = totalImpLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val avgEcpm = if (totalImpLong > 0L) roundTwoDecimals((totalRev / totalImpLong) * 1000.0) else 0.0
                     val revByDate = HashMap<String, Double>()
                     filteredRows.forEach { revByDate[it.date] = (revByDate[it.date] ?: 0.0) + it.earnings }
 
@@ -1165,8 +1169,9 @@ class AdMobApiClient(
                     val filteredRows = rows.filter { it.date in dateRange }
 
                     val totalRev = roundTwoDecimals(filteredRows.sumOf { it.earnings })
-                    val totalImp = filteredRows.sumOf { it.impressions }
-                    val avgEcpm = if (totalImp > 0) roundTwoDecimals((totalRev / totalImp) * 1000.0) else 0.0
+                    val totalImpLong = filteredRows.sumOf { it.impressions.toLong() }
+                    val totalImp = totalImpLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val avgEcpm = if (totalImpLong > 0L) roundTwoDecimals((totalRev / totalImpLong) * 1000.0) else 0.0
 
                     // Group by month
                     val rowsByMonth = filteredRows.groupBy { it.date.take(6) }

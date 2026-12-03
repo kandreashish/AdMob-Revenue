@@ -88,31 +88,28 @@ fun ShimmerBlock(
 
 @Composable
 private fun SkeletonCard(height: Dp, modifier: Modifier = Modifier) =
-    ShimmerBlock(modifier.fillMaxWidth().height(height), RoundedCornerShape(16.dp))
+    ShimmerBlock(modifier.fillMaxWidth().height(height), RoundedCornerShape(12.dp))
 
 /** Generic tab skeleton: header, hero card, metric tiles and a list. */
 @Composable
 fun ShimmerScreenSkeleton(modifier: Modifier = Modifier) = ShimmerHost {
     Column(
-        modifier.fillMaxSize().background(SolarTheme.colors.background).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier.fillMaxSize().background(SolarTheme.colors.background).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row {
             Column(Modifier.weight(1f)) {
-                ShimmerBlock(Modifier.width(140.dp).height(22.dp))
-                Spacer(Modifier.height(8.dp))
-                ShimmerBlock(Modifier.width(90.dp).height(12.dp))
+                ShimmerBlock(Modifier.width(140.dp).height(20.dp))
+                Spacer(Modifier.height(6.dp))
+                ShimmerBlock(Modifier.width(90.dp).height(11.dp))
             }
-            ShimmerBlock(Modifier.size(40.dp), CircleShape)
+            ShimmerBlock(Modifier.size(34.dp), CircleShape)
         }
-        SkeletonCard(170.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SkeletonCard(92.dp, Modifier.weight(1f))
-            SkeletonCard(92.dp, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SkeletonCard(92.dp, Modifier.weight(1f))
-            SkeletonCard(92.dp, Modifier.weight(1f))
+        SkeletonCard(120.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkeletonCard(68.dp, Modifier.weight(1f))
+            SkeletonCard(68.dp, Modifier.weight(1f))
+            SkeletonCard(68.dp, Modifier.weight(1f))
         }
         repeat(4) { ShimmerListRow() }
     }

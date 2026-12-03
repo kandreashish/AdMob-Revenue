@@ -161,9 +161,12 @@ fun App(
         val intervalMs = autoRefreshInterval.seconds * 1000L
         if (intervalMs <= 0) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastAttemptMs = repository.lastRefreshTimestampMs.value
             while (isActive) {
+                val nowMs = Clock.System.now().toEpochMilliseconds()
                 val lastRefresh = repository.lastRefreshTimestampMs.value
-                val remaining = intervalMs - (Clock.System.now().toEpochMilliseconds() - lastRefresh)
+                val effectiveLastMs = maxOf(lastRefresh, lastAttemptMs)
+                val remaining = intervalMs - (nowMs - effectiveLastMs)
                 if (remaining > 50L) {
                     // A manual refresh bumps the timestamp and restarts the countdown
                     withTimeoutOrNull(remaining) {
@@ -172,6 +175,7 @@ fun App(
                     continue
                 }
                 if (!repository.isRefreshing.value && repository.session.value.isLoggedIn) {
+                    lastAttemptMs = Clock.System.now().toEpochMilliseconds()
                     repository.refreshRealData()
                 }
                 delay(500L)
@@ -374,11 +378,15 @@ fun App(
             } else if (selectedAppForModal != null) Scoped {
                 val reportRows by repository.reportRows.collectAsState()
                 val selectedRange by repository.selectedTimeRange.collectAsState()
+                val hiddenAppIds by repository.hiddenAppIds.collectAsState()
+                val modalApp = selectedAppForModal!!
                 AppDetailScreen(
-                    app = selectedAppForModal!!,
+                    app = modalApp,
                     reportRows = reportRows,
                     initialTimeRange = selectedRange,
                     currencySymbol = session.currencySymbol,
+                    isHidden = modalApp.id in hiddenAppIds,
+                    onToggleHide = { repository.toggleAppHidden(modalApp.id) },
                     onBack = {
                         tracker.trackModalDismissed("App Detail Modal", dismissMethod = "back_button")
                         selectedAppForModal = null
@@ -431,6 +439,7 @@ fun App(
                                 val summary by repository.accountSummary.collectAsState()
                                 val allApps by repository.allApps.collectAsState()
                                 val selectedRange by repository.selectedTimeRange.collectAsState()
+                                val hiddenAppIds by repository.hiddenAppIds.collectAsState()
                                 TodayScreen(
                                     summary = summary,
                                     apps = allApps,
@@ -439,6 +448,7 @@ fun App(
                                     avatarUrl = session.avatarUrl,
                                     isRefreshing = isRefreshing,
                                     isOffline = isOffline,
+                                    hiddenAppIds = hiddenAppIds,
                                     onSelectRange = { repository.setTimeRange(it) },
                                     onViewAllApps = { navigateToTab(NavigationTab.APPS, source = "view_all_apps_link") },
                                     onSelectApp = {
@@ -470,11 +480,13 @@ fun App(
 
                             NavigationTab.APPS -> Scoped {
                                 val allApps by repository.allApps.collectAsState()
+                                val hiddenAppIds by repository.hiddenAppIds.collectAsState()
                                 AppsScreen(
                                     apps = allApps,
                                     accountName = currentAccountName,
                                     avatarUrl = session.avatarUrl,
                                     isOffline = isOffline,
+                                    hiddenAppIds = hiddenAppIds,
                                     onSelectApp = {
                                         tracker.trackAppSelected(it.name, it.platform, it.todayRevenue, session.currencySymbol)
                                         tracker.trackModalOpened("App Detail Modal", triggerSource = "apps_screen_list", details = mapOf("app_name" to it.name))
@@ -486,6 +498,9 @@ fun App(
                                     onAccountClick = {
                                         tracker.trackModalOpened("User Profile Modal", triggerSource = "apps_avatar")
                                         showProfileDialog = true
+                                    },
+                                    onToggleHideApp = { app ->
+                                        repository.toggleAppHidden(app.id)
                                     }
                                 )
                             }
@@ -585,7 +600,6 @@ fun App(
                         Surface(
                             color = EspressoSlate,
                             shape = RoundedCornerShape(999.dp),
-                            shadowElevation = 8.dp,
                             border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.45f))
                         ) {
                             Row(
@@ -620,8 +634,7 @@ fun App(
                     ) {
                         Surface(
                             color = CoralCrimson,
-                            shape = RoundedCornerShape(12.dp),
-                            shadowElevation = 6.dp
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier

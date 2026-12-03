@@ -104,4 +104,18 @@ class ReportEngineTest {
         val csv = ReportEngine.toCsv(r, "USD").trim().lines()
         assertTrue(csv.first().startsWith("App,Country,Ad unit,"))
     }
+
+    @Test
+    fun csvEscapeQuotesCarriageReturn() {
+        val rows = listOf(
+            AdMobReportRow("20261121", "a1", "App\rName", "BANNER", "US", 1.0, 10, 1, 10, 10)
+        )
+        val r = ReportEngine.run(
+            rows,
+            ReportQuery(ReportDateRange.TODAY, ReportDimension.APP, ReportMetric.EARNINGS),
+            today
+        )
+        val csv = ReportEngine.toCsv(r, "USD")
+        assertTrue(csv.contains("\"App\rName\""))
+    }
 }

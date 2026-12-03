@@ -110,7 +110,7 @@ fun AdMobBrandHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -118,7 +118,7 @@ fun AdMobBrandHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    // AdMob 3-dot geometric brand mark
+                    // AdDash 3-dot geometric brand mark
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -144,7 +144,7 @@ fun AdMobBrandHeader(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "AdMob",
+                        text = "AdDash",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = SolarTheme.colors.textSecondary
@@ -247,7 +247,7 @@ fun SolarHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -301,12 +301,11 @@ fun SolarHeader(
                 if (onAccountClick != null) {
                     Surface(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .border(1.dp, SolarTheme.colors.borderMedium, CircleShape)
                             .clickable { onAccountClick() },
-                        color = SolarTheme.colors.surface,
-                        shadowElevation = 1.dp
+                        color = SolarTheme.colors.surface
                     ) {
                         UserProfileAvatar(
                             avatarUrl = avatarUrl,
@@ -342,14 +341,14 @@ fun <T> SolarPillTabs(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         shape = RoundedCornerShape(999.dp),
         color = SolarTheme.colors.surfaceVariant
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp),
+                .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -373,7 +372,7 @@ fun <T> SolarPillTabs(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onSelect(item) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -403,18 +402,12 @@ fun MetricTwinCard(
 ) {
     Surface(
         modifier = modifier
-            .shadow(
-                elevation = 2.dp,
-                shape = RoundedCornerShape(18.dp),
-                ambientColor = Color.Black.copy(alpha = 0.06f),
-                spotColor = Color.Black.copy(alpha = 0.04f)
-            )
-            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(18.dp)),
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
         color = SolarTheme.colors.cardBackground,
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(12.dp)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp)
+            modifier = Modifier.padding(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -453,12 +446,12 @@ fun MetricTwinCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = value,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = SolarTheme.colors.textPrimary,
                     maxLines = 1,
@@ -470,7 +463,7 @@ fun MetricTwinCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
             Surface(
                 color = if (isPositive) SolarTheme.colors.secondaryContainer else SolarTheme.colors.surfaceVariant,
@@ -799,25 +792,19 @@ fun SolarBottomDock(
         }
     }
 
-    val dockShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val dockShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
     val activeTint = if (SolarTheme.colors.isDark) {
         SolarTheme.colors.onPrimaryContainer
     } else {
         com.lavish.admob.theme.AdMobSelectedText
     }
     val pillBg = SolarTheme.colors.primaryContainer
-    val pillWidthDp = 56.dp
+    val pillWidthDp = 52.dp
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = dockShape,
-                ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color.Black.copy(alpha = 0.08f)
-            )
-            .border(1.dp, SolarTheme.colors.borderSubtle.copy(alpha = 0.85f), dockShape),
+            .border(1.dp, SolarTheme.colors.borderSubtle, dockShape),
         color = SolarTheme.colors.bottomDockBackground,
         shape = dockShape
     ) {
@@ -825,8 +812,8 @@ fun SolarBottomDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp)
-                .height(68.dp)
+                .padding(horizontal = 6.dp)
+                .height(58.dp)
                 .onSizeChanged { trackWidthPx = it.width.toFloat() }
                 // Glide: press anywhere on the dock and slide — the pill follows your finger
                 // and tabs switch live as you cross them.
@@ -863,13 +850,13 @@ fun SolarBottomDock(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(top = 8.dp)
+                        .padding(top = 6.dp)
                         .graphicsLayer {
                             translationX = indicatorPos.value * slotWPx + (slotWPx - pillWPx) / 2f
                             scaleX = pressScale
                         }
                         .width(pillWidthDp)
-                        .height(30.dp)
+                        .height(26.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(pillBg)
                 )
@@ -893,7 +880,7 @@ fun SolarBottomDock(
                                 if (tab != currentTab) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 onTabSelected(tab)
                             }
-                            .padding(top = 8.dp, bottom = 8.dp)
+                            .padding(top = 6.dp, bottom = 5.dp)
                             .graphicsLayer {
                                 val s = 1f + 0.06f * closeness * (if (isDragging) 1f else 0f)
                                 scaleX = s; scaleY = s
@@ -902,17 +889,17 @@ fun SolarBottomDock(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(
-                            modifier = Modifier.height(30.dp),
+                            modifier = Modifier.height(26.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
                                 contentDescription = tab.label,
                                 tint = tint,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = tab.label,
                             fontSize = 11.sp,

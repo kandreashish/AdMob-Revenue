@@ -107,7 +107,7 @@ fun ReportsScreen(
     hourlyLogs: List<HourlyLogEntry> = emptyList(),
     currencySymbol: String,
     currencyCode: String,
-    accountName: String = "My AdMob",
+    accountName: String = "AdDash",
     avatarUrl: String? = null,
     isOffline: Boolean = false,
     initialPreferences: ReportPreferences = ReportPreferences(),
@@ -199,7 +199,7 @@ fun ReportsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         item {
             SolarHeader(
@@ -215,8 +215,8 @@ fun ReportsScreen(
         // Date range chips
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ReportDateRange.entries.forEach { r ->
                     ReportChip(label = r.label, selected = r == range) {
@@ -225,17 +225,17 @@ fun ReportsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         // Dimensions (multi-select, like AdMob: e.g. App + Country + Ad unit)
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Break down by", fontSize = 12.sp, color = SolarTheme.colors.textSecondary)
+                Text("Break down by", fontSize = 11.sp, color = SolarTheme.colors.textSecondary)
                 ReportDimension.entries.forEach { d ->
                     val idx = dimensions.indexOf(d)
                     ReportChip(
@@ -253,14 +253,14 @@ fun ReportsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         // Filters + export
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterDropdown(
@@ -698,11 +698,11 @@ private fun FilterDropdown(
 }
 
 @Composable
-private fun Card(padding: Dp = 16.dp, content: @Composable () -> Unit) {
+private fun Card(padding: Dp = 12.dp, content: @Composable () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .border(1.dp, SolarTheme.colors.borderMedium, RoundedCornerShape(8.dp)),
-        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(10.dp)),
+        shape = RoundedCornerShape(10.dp),
         color = SolarTheme.colors.cardBackground
     ) {
         Column(Modifier.padding(padding)) { content() }
@@ -819,28 +819,34 @@ internal fun formatMetric(m: ReportMetric, v: Double, symbol: String, requestDat
     ReportMetric.IMPRESSIONS, ReportMetric.CLICKS -> groupThousands(v.roundToLong())
 }
 
+private const val HOURLY_LOG_PAGE_SIZE = 10
+
 @Composable
 private fun ReportsHourlyLogCard(
     range: ReportDateRange,
     hourlyLogs: List<HourlyLogEntry>
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var visibleCount by remember(range) { mutableStateOf(HOURLY_LOG_PAGE_SIZE) }
     val isSingleDay = range == ReportDateRange.TODAY || range == ReportDateRange.YESTERDAY
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = SolarTheme.colors.cardBackground,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp)
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .clickable {
+                        expanded = !expanded
+                        if (!expanded) visibleCount = HOURLY_LOG_PAGE_SIZE
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -907,12 +913,35 @@ private fun ReportsHourlyLogCard(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
                     } else {
-                        hourlyLogs.forEachIndexed { index, entry ->
+                        val visibleLogs = remember(hourlyLogs, visibleCount) {
+                            hourlyLogs.take(visibleCount)
+                        }
+                        visibleLogs.forEachIndexed { index, entry ->
                             ReportsHourlyLogRow(entry = entry, showDate = !isSingleDay)
-                            if (index < hourlyLogs.lastIndex) {
+                            if (index < visibleLogs.lastIndex) {
                                 HorizontalDivider(
                                     color = SolarTheme.colors.borderSubtle.copy(alpha = 0.6f),
                                     modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                        }
+                        val remaining = hourlyLogs.size - visibleLogs.size
+                        if (remaining > 0) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                onClick = { visibleCount += HOURLY_LOG_PAGE_SIZE },
+                                shape = RoundedCornerShape(8.dp),
+                                color = SolarTheme.colors.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val nextBatch = minOf(HOURLY_LOG_PAGE_SIZE, remaining)
+                                Text(
+                                    text = "Load $nextBatch more ($remaining remaining)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SolarAmber,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp)
                                 )
                             }
                         }

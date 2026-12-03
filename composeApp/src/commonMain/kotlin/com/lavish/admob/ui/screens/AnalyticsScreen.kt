@@ -70,7 +70,7 @@ fun AnalyticsScreen(
     analytics: AnalyticsSummary,
     selectedRange: AnalyticsRange,
     publisherId: String,
-    accountName: String = "My AdMob",
+    accountName: String = "AdDash",
     avatarUrl: String? = null,
     isOffline: Boolean = false,
     onRangeSelect: (AnalyticsRange) -> Unit,
@@ -81,7 +81,7 @@ fun AnalyticsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         // 1. Header
         item {
@@ -104,7 +104,7 @@ fun AnalyticsScreen(
                 labelProvider = { it.label },
                 onSelect = onRangeSelect
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         // 3. Main Trend Card with Bezier Revenue Curve Chart
@@ -112,19 +112,13 @@ fun AnalyticsScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 2.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.04f)
-                    )
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -142,7 +136,7 @@ fun AnalyticsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "$${formatAmount(analytics.totalRevenue)}",
-                                fontSize = 26.sp,
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SolarTheme.colors.textPrimary,
                                 maxLines = 1,
@@ -184,7 +178,7 @@ fun AnalyticsScreen(
                         color = SolarTheme.colors.textSecondary
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Smooth Bezier Curve Canvas
                     RevenueCurveChart(
@@ -192,15 +186,15 @@ fun AnalyticsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Chart mini stat bar - 3 columns for compact screens
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(SolarTheme.colors.surfaceVariant)
-                            .padding(10.dp),
+                            .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
@@ -258,12 +252,12 @@ fun AnalyticsScreen(
 
         // 4. Twin Metric Tiles: Avg eCPM & Total Impressions
         item {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetricTwinCard(
                     label = "Avg eCPM",
@@ -287,23 +281,17 @@ fun AnalyticsScreen(
 
         // 5. Top Territories Breakdown
         item {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 2.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.04f)
-                    )
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -365,19 +353,19 @@ fun AnalyticsScreen(
 
         // 6. Action Export Card
         item {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(18.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

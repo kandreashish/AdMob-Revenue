@@ -128,6 +128,19 @@ fun FullScreenEarningScreen(
         }
     }
 
+    // KPI row visibility: shown for 10s on open and on each data refresh, then fades out
+    var showKpis by remember { mutableStateOf(true) }
+    LaunchedEffect(lastSyncMs, summary) {
+        showKpis = true
+        delay(10_000L)
+        showKpis = false
+    }
+    val kpiAlpha by animateFloatAsState(
+        targetValue = if (showKpis) 1f else 0f,
+        animationSpec = tween(durationMillis = if (showKpis) 350 else 600),
+        label = "kpiFade"
+    )
+
     // ---- Burn-in protection ----
     // (a) Pixel shift: drift main content & HUD corners to a random offset every 90s (draw phase only)
     val density = LocalDensity.current
@@ -313,7 +326,10 @@ fun FullScreenEarningScreen(
 
             // eCPM · Impressions · CTR · Goal
             val goalPct = if (summary.dailyGoal > 0.0) (summary.todayRevenue / summary.dailyGoal * 100).toInt() else 0
-            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(32.dp),
+                modifier = Modifier.graphicsLayer { alpha = kpiAlpha }
+            ) {
                 HudStat("eCPM", "${summary.currencySymbol}${formatAmount(summary.ecpm)}", textSecondaryColor, statValueColor)
                 HudStat("Impressions", formatCompactNumber(summary.impressions), textSecondaryColor, statValueColor)
                 HudStat("CTR", "${summary.ctr}%", textSecondaryColor, statValueColor)
@@ -441,7 +457,7 @@ private fun nowMs() = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
 // Burn-in protection tuning
 private val BURN_IN_MAX_SHIFT = 16.dp
-private const val BURN_IN_SHIFT_INTERVAL_MS = 90_000L
+private const val BURN_IN_SHIFT_INTERVAL_MS = 15_000L
 private const val IDLE_DIM_AFTER_MS = 10 * 60_000L
 private const val IDLE_DIM_BRIGHTNESS = 0.55f
 private const val NIGHT_DIM_BRIGHTNESS = 0.3f

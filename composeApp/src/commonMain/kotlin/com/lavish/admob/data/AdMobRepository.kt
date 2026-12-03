@@ -67,6 +67,7 @@ class AdMobRepository(
         private const val KEY_BACKGROUND_SYNC_ENABLED = "solarad_background_sync_enabled"
         private const val KEY_BACKGROUND_SYNC_INTERVAL_MINUTES = "solarad_background_sync_interval_minutes"
         private const val KEY_HOURLY_LOGS = "solarad_hourly_logs"
+        private const val KEY_HIDDEN_APP_IDS = "solarad_hidden_app_ids"
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -209,6 +210,28 @@ class AdMobRepository(
         loadCachedList(KEY_CACHE_ALL_APPS)
     )
     val allApps: StateFlow<List<AppMonetization>> = _allApps.asStateFlow()
+
+    private fun loadHiddenAppIds(): Set<String> {
+        val raw = settings?.getStringOrNull(KEY_HIDDEN_APP_IDS) ?: return emptySet()
+        return try {
+            json.decodeFromString<Set<String>>(raw)
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    private val _hiddenAppIds = MutableStateFlow<Set<String>>(loadHiddenAppIds())
+    val hiddenAppIds: StateFlow<Set<String>> = _hiddenAppIds.asStateFlow()
+
+    fun setAppHidden(appId: String, hidden: Boolean) {
+        val updated = if (hidden) _hiddenAppIds.value + appId else _hiddenAppIds.value - appId
+        _hiddenAppIds.value = updated
+        settings?.putString(KEY_HIDDEN_APP_IDS, json.encodeToString(updated))
+    }
+
+    fun toggleAppHidden(appId: String) {
+        setAppHidden(appId, appId !in _hiddenAppIds.value)
+    }
 
     private val _selectedAnalyticsRange = MutableStateFlow(AnalyticsRange.DAYS_7)
     val selectedAnalyticsRange: StateFlow<AnalyticsRange> = _selectedAnalyticsRange.asStateFlow()
@@ -375,8 +398,10 @@ class AdMobRepository(
     @kotlin.concurrent.Volatile private var recomputeJob: kotlinx.coroutines.Job? = null
     private val recomputeMutex = Mutex()
     private val fetchMutex = Mutex()
+    private val hourlyLogMutex = Mutex()
     private val tokenRefreshMutex = Mutex()
     @kotlin.concurrent.Volatile private var refreshJob: kotlinx.coroutines.Job? = null
+    @kotlin.concurrent.Volatile private var pendingCacheClearJob: kotlinx.coroutines.Job? = null
     @kotlin.concurrent.Volatile private var lastSnapshotSignature: String? = null
     private var customStartDate: kotlinx.datetime.LocalDate? = null
     private var customEndDate: kotlinx.datetime.LocalDate? = null
@@ -523,11 +548,15 @@ class AdMobRepository(
      * (cancelAndJoin) so an older computation can never publish after a newer one.
      */
     private fun recomputeSummary(persist: Boolean = false) {
+        val generation = sessionGeneration
         val previous = recomputeJob
         recomputeJob = scope.launch {
             previous?.cancelAndJoin()
             diskCacheLoaded.await()
-            recomputeMutex.withLock { recomputeSummaryNow(persist) }
+            recomputeMutex.withLock {
+                if (generation != sessionGeneration) return@withLock
+                recomputeSummaryNow(persist)
+            }
         }
     }
 
@@ -607,6 +636,17 @@ class AdMobRepository(
                 dailyGoalProgress = progress,
                 isCustomGoal = isCustom
             )
+            val currentToday = _todaySummary.value
+            val todayProgress = if (baseDaily > 0.0 && currentToday.todayRevenue > 0.0) {
+                (currentToday.todayRevenue / baseDaily).toFloat().coerceAtLeast(0f)
+            } else 0f
+            _todaySummary.value = currentToday.copy(
+                dailyGoal = baseDaily,
+                periodGoal = baseDaily,
+                periodDays = 1,
+                dailyGoalProgress = todayProgress,
+                isCustomGoal = isCustom
+            )
         }
         if (!persist) return
         try {
@@ -654,6 +694,8 @@ class AdMobRepository(
         }
 
         tracker.trackLoginInitiated("Google OAuth")
+        val gen = sessionGeneration
+        refreshJob?.cancel()
         _isRefreshing.value = true
         _authError.value = null
         currentAccessToken = cleanToken
@@ -672,15 +714,26 @@ class AdMobRepository(
 
         resolvedAvatar?.let { settings?.putString(KEY_USER_AVATAR_URL, it) }
 
-        scope.launch {
+        refreshJob = scope.launch {
             try {
-                fetchAndApplyRealData(cleanToken, resolvedName, resolvedEmail, resolvedAvatar, isLogin = true)
+                val ok = fetchAndApplyRealData(cleanToken, resolvedName, resolvedEmail, resolvedAvatar, isLogin = true)
+                if (!ok && gen == sessionGeneration && activePublisherId.isBlank()) {
+                    _session.value = UserSession(isLoggedIn = false, userName = "", email = "", publisherId = "", avatarUrl = null)
+                }
             } catch (e: Exception) {
-                val err = "AdMob API Error: ${e.message}"
-                _authError.value = err
-                tracker.trackLoginFailed("Google OAuth", err)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (gen == sessionGeneration) {
+                    val err = "AdMob API Error: ${e.message}"
+                    _authError.value = err
+                    tracker.trackLoginFailed("Google OAuth", err)
+                    if (activePublisherId.isBlank()) {
+                        _session.value = UserSession(isLoggedIn = false, userName = "", email = "", publisherId = "", avatarUrl = null)
+                    }
+                }
             } finally {
-                _isRefreshing.value = false
+                if (gen == sessionGeneration) {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -694,6 +747,8 @@ class AdMobRepository(
         }
 
         tracker.trackLoginInitiated("Google Profile")
+        val gen = sessionGeneration
+        refreshJob?.cancel()
         _isRefreshing.value = true
         _authError.value = null
         currentAccessToken = idToken
@@ -711,25 +766,30 @@ class AdMobRepository(
         )
 
         settings?.apply {
-            putBoolean(KEY_IS_LOGGED_IN, true)
+            if (!idToken.isNullOrBlank()) {
+                putBoolean(KEY_IS_LOGGED_IN, true)
+                putString(KEY_ACCESS_TOKEN, idToken)
+            }
             putString(KEY_USER_NAME, resolvedName)
             putString(KEY_USER_EMAIL, resolvedEmail)
             resolvedAvatar?.let { putString(KEY_USER_AVATAR_URL, it) }
-            if (!idToken.isNullOrBlank()) {
-                putString(KEY_ACCESS_TOKEN, idToken)
-            }
         }
 
         if (!idToken.isNullOrBlank()) {
-            scope.launch {
+            refreshJob = scope.launch {
                 try {
                     fetchAndApplyRealData(idToken, fallbackAvatarUrl = resolvedAvatar, isLogin = true)
                 } catch (e: Exception) {
-                    val err = "Connection error: ${e.message ?: "Authentication failed"}"
-                    _authError.value = err
-                    tracker.trackLoginFailed("Google Profile", err)
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (gen == sessionGeneration) {
+                        val err = "Connection error: ${e.message ?: "Authentication failed"}"
+                        _authError.value = err
+                        tracker.trackLoginFailed("Google Profile", err)
+                    }
                 } finally {
-                    _isRefreshing.value = false
+                    if (gen == sessionGeneration) {
+                        _isRefreshing.value = false
+                    }
                 }
             }
         } else {
@@ -747,20 +807,27 @@ class AdMobRepository(
         }
 
         tracker.trackLoginInitiated("API Token")
+        val gen = sessionGeneration
+        refreshJob?.cancel()
         _isRefreshing.value = true
         _authError.value = null
 
-        scope.launch {
+        refreshJob = scope.launch {
             try {
                 currentAccessToken = cleanToken
                 fetchAndApplyRealData(cleanToken, "AdMob Developer", "", isLogin = true)
             } catch (e: Exception) {
-                currentAccessToken = null
-                val err = "Authentication failed: ${e.message ?: "Network error"}"
-                _authError.value = err
-                tracker.trackLoginFailed("API Token", err)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (gen == sessionGeneration) {
+                    currentAccessToken = null
+                    val err = "Authentication failed: ${e.message ?: "Network error"}"
+                    _authError.value = err
+                    tracker.trackLoginFailed("API Token", err)
+                }
             } finally {
-                _isRefreshing.value = false
+                if (gen == sessionGeneration) {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -837,9 +904,10 @@ class AdMobRepository(
         fallbackAvatarUrl: String? = null,
         isLogin: Boolean = false,
         source: String = "foreground"
-    ) {
+    ): Boolean {
         diskCacheLoaded.await() // never let stale disk rows overwrite fresh network data
-        fetchMutex.withLock {
+        pendingCacheClearJob?.join()
+        return fetchMutex.withLock {
             fetchAndApplyLocked(token, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = true, source = source)
         }
     }
@@ -861,7 +929,7 @@ class AdMobRepository(
         isLogin: Boolean,
         allowAuthRetry: Boolean,
         source: String = "foreground"
-    ) {
+    ): Boolean {
         val resolvedName = fallbackName.ifBlank { _session.value.userName }
         val resolvedEmail = fallbackEmail.ifBlank { _session.value.email }
         val resolvedAvatar = fallbackAvatarUrl ?: _session.value.avatarUrl
@@ -873,7 +941,7 @@ class AdMobRepository(
             fallbackAvatarUrl = resolvedAvatar,
             customDailyGoal = _customDailyGoal.value
         )
-        if (generation != sessionGeneration) return // user logged out while this request was in flight
+        if (generation != sessionGeneration) return false // user logged out while this request was in flight
         if (realResult.isSuccess) {
             val payload = realResult.getOrThrow()
             if (payload.reportingTimeZone.isNotBlank()) {
@@ -927,7 +995,8 @@ class AdMobRepository(
             }
 
             saveToOfflineCache(payload, token)
-            recordHourlyLog(success = true, source = source)
+            hourlyLogMutex.withLock { recordHourlyLog(success = true, source = source) }
+            return true
         } else {
             val ex = realResult.exceptionOrNull()
             val err = ex?.message ?: "AdMob API request failed"
@@ -941,8 +1010,7 @@ class AdMobRepository(
                 val freshToken = refreshTokenOnce(token)
                 if (!freshToken.isNullOrBlank() && freshToken != token) {
                     // Exactly one retry; a second 401 falls through to the error path below
-                    fetchAndApplyLocked(freshToken, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = false, source = source)
-                    return
+                    return fetchAndApplyLocked(freshToken, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = false, source = source)
                 }
             }
 
@@ -952,8 +1020,9 @@ class AdMobRepository(
             } else {
                 _authError.value = err
             }
-            recordHourlyLog(success = false, source = source)
+            hourlyLogMutex.withLock { recordHourlyLog(success = false, source = source) }
             runCatching { onSyncResult?.invoke(false) }
+            return false
         }
     }
 
@@ -982,6 +1051,7 @@ class AdMobRepository(
             appsCount = _allApps.value.size,
             topEarningAppName = _allApps.value.maxByOrNull { it.todayRevenue }?.name
         )
+        val gen = sessionGeneration
         _isRefreshing.value = true
         _authError.value = null
         refreshJob = scope.launch {
@@ -989,16 +1059,20 @@ class AdMobRepository(
                 fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                runCatching { onSyncResult?.invoke(false) }
-                if (hasOfflineCache && isNetworkFailure(e)) {
-                    _isOffline.value = true
-                    _authError.value = null
-                    recomputeSummary()
-                } else {
-                    _authError.value = "Refresh error: ${e.message}"
+                if (gen == sessionGeneration) {
+                    runCatching { onSyncResult?.invoke(false) }
+                    if (hasOfflineCache && isNetworkFailure(e)) {
+                        _isOffline.value = true
+                        _authError.value = null
+                        recomputeSummary()
+                    } else {
+                        _authError.value = "Refresh error: ${e.message}"
+                    }
                 }
             } finally {
-                _isRefreshing.value = false
+                if (gen == sessionGeneration) {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -1009,16 +1083,17 @@ class AdMobRepository(
      */
     suspend fun refreshForBackground(source: String = "background"): Boolean {
         val token = currentAccessToken?.takeIf { it.isNotBlank() }
-            ?: try { tokenRefresher?.invoke() } catch (_: Exception) { null }?.also { updateAccessToken(it) }
+            ?: refreshTokenOnce("")
         if (token.isNullOrBlank()) {
-            recordHourlyLog(success = false, source = source)
+            hourlyLogMutex.withLock { recordHourlyLog(success = false, source = source) }
             return false
         }
         return try {
             fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl, source = source)
-            !_isOffline.value
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
-            recordHourlyLog(success = false, source = source)
+            hourlyLogMutex.withLock { recordHourlyLog(success = false, source = source) }
             false
         }
     }
@@ -1033,8 +1108,10 @@ class AdMobRepository(
 
         sessionGeneration++
         refreshJob?.cancel()
+        recomputeJob?.cancel()
+        _isRefreshing.value = false
         lastSnapshotSignature = null
-        scope.launch { apiClient.clearCaches() }
+        pendingCacheClearJob = scope.launch { apiClient.clearCaches() }
         currentAccessToken = null
         reportingTimeZoneId = null
         cachedReportRows = emptyList()
@@ -1066,7 +1143,9 @@ class AdMobRepository(
             remove(KEY_REPORTING_TZ)
             remove(KEY_REPORT_PREFERENCES)
             remove(KEY_HOURLY_LOGS)
+            remove(KEY_HIDDEN_APP_IDS)
         }
+        _hiddenAppIds.value = emptySet()
         _hourlyLogs.value = emptyList()
         _customDailyGoal.value = null
         _lastRefreshTimestampMs.value = 0L // next account must not inherit the old "last synced"

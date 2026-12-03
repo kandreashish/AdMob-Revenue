@@ -252,7 +252,7 @@ object ReportEngine {
         else -> v.roundToLong().toString()
     }
 
-    private fun csvEscape(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+    private fun csvEscape(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     private fun round2(v: Double) = (v * 100.0).roundToLong() / 100.0
 

@@ -8,9 +8,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.lavish.admob.RepositoryHolder
 import com.lavish.admob.bubble.BubbleEntitlementManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,6 +24,7 @@ class LockscreenEarningsWorker(
 
     companion object {
         private const val WORK_NAME = "lockscreen_earnings_periodic_sync"
+        private const val SYNC_TIMEOUT_MS = 90_000L
 
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
@@ -52,12 +54,17 @@ class LockscreenEarningsWorker(
             LockscreenEarningsNotification.enforceEntitlement(ctx, access)
             return Result.success()
         }
-        GoogleSignIn.getLastSignedInAccount(ctx) ?: return Result.success()
         val repo = RepositoryHolder.get(ctx)
         if (!repo.session.value.isLoggedIn) return Result.success()
 
-        repo.refreshForBackground()
+        val ok = try {
+            withTimeoutOrNull(SYNC_TIMEOUT_MS) { repo.refreshForBackground() } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
         LockscreenEarningsNotification.updateIfEnabled(ctx, repo.todaySummary.value, repo.session.value)
-        return Result.success()
+        return if (ok || runAttemptCount >= 3) Result.success() else Result.retry()
     }
 }

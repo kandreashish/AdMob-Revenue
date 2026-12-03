@@ -145,10 +145,11 @@ fun TodayScreen(
     summary: AccountSummary,
     apps: List<AppMonetization>,
     selectedRange: TimeRange,
-    accountName: String = "My AdMob",
+    accountName: String = "AdDash",
     avatarUrl: String? = null,
     isRefreshing: Boolean = false,
     isOffline: Boolean = false,
+    hiddenAppIds: Set<String> = emptySet(),
     onSelectRange: (TimeRange) -> Unit,
     onViewAllApps: () -> Unit,
     onSelectApp: (AppMonetization) -> Unit,
@@ -220,7 +221,7 @@ fun TodayScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         // Top Header (AdMob Brand Header)
         item {
@@ -239,7 +240,7 @@ fun TodayScreen(
                 isRefreshing = isRefreshing,
                 onAccountClick = onAccountClick
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
         // Time Range Horizon Ribbon
@@ -250,7 +251,7 @@ fun TodayScreen(
                 onCustomClick = { showCustomDateDialog = true },
                 customDateLabel = if (selectedRange == TimeRange.CUSTOM) summary.lastSyncTime else null
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
         // Platform-specific banner (Android: Earnings Bubble)
@@ -270,13 +271,9 @@ fun TodayScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .shadow(
-                            elevation = 2.dp,
-                            shape = RoundedCornerShape(20.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.04f)
-                        ),
-                    shape = RoundedCornerShape(20.dp),
+                        .padding(horizontal = 12.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+                    shape = RoundedCornerShape(12.dp),
                     color = Color.Transparent
                 ) {
                     Box(
@@ -285,7 +282,7 @@ fun TodayScreen(
                             .background(heroBrush)
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -300,9 +297,9 @@ fun TodayScreen(
                                         imageVector = Icons.Default.WbSunny,
                                         contentDescription = null,
                                         tint = Color(0xFFFDD663),
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = when (selectedRange) {
                                             TimeRange.TODAY -> "Today's Earnings"
@@ -312,9 +309,9 @@ fun TodayScreen(
                                             TimeRange.DAYS_30 -> "Last 30 Days Revenue"
                                             TimeRange.CUSTOM -> "Custom Range Revenue"
                                         },
-                                        fontSize = 14.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color.White.copy(alpha = 0.94f),
+                                        color = Color.White.copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -333,19 +330,19 @@ fun TodayScreen(
                                         shape = RoundedCornerShape(999.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                                 contentDescription = null,
                                                 tint = deltaBadgeText,
-                                                modifier = Modifier.size(12.dp)
+                                                modifier = Modifier.size(11.dp)
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text(
                                                 text = "${if (isPositive) "+" else "-"}${targetSummary.currencySymbol}${formatAmount(abs(targetSummary.deltaAmount))} vs prev",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = deltaBadgeText,
                                                 maxLines = 1
@@ -358,7 +355,7 @@ fun TodayScreen(
                                             color = Color.White.copy(alpha = 0.14f),
                                             shape = CircleShape,
                                             modifier = Modifier
-                                                .size(28.dp)
+                                                .size(24.dp)
                                                 .clip(CircleShape)
                                                 .clickable { onOpenFullScreen() }
                                         ) {
@@ -367,7 +364,7 @@ fun TodayScreen(
                                                     imageVector = Icons.Rounded.OpenInFull,
                                                     contentDescription = "Full Screen Landscape Mode",
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(12.dp)
                                                 )
                                             }
                                         }
@@ -375,39 +372,36 @@ fun TodayScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "${targetSummary.currencySymbol}${formatAmount(targetSummary.todayRevenue)}",
-                                    fontSize = 36.sp,
+                                    fontSize = 28.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
-                                    letterSpacing = (-0.02).sp,
+                                    letterSpacing = (-0.03).sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 HomeMetric.REVENUE.increaseText(prev, targetSummary)?.let {
-                                    IncreaseChip(text = it, color = Color(0xFF81C995), modifier = Modifier.padding(start = 8.dp))
+                                    IncreaseChip(text = it, color = Color(0xFF81C995), modifier = Modifier.padding(start = 6.dp))
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Outlined.Info,
                                     contentDescription = "Earnings details",
-                                    tint = Color(0xFFE8EAED),
+                                    tint = Color.White.copy(alpha = 0.72f),
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(20.dp)
                                         .clip(CircleShape)
                                         .clickable { infoMetric = HomeMetric.REVENUE }
-                                        .padding(4.dp)
+                                        .padding(3.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            HorizontalDivider(thickness = 1.dp, color = Color.White.copy(alpha = 0.16f))
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             // Daily Goal Progress Bar
                             Column {
@@ -423,9 +417,9 @@ fun TodayScreen(
                                         } else {
                                             "${(targetSummary.dailyGoalProgress * 100).toInt()}% of daily goal"
                                         },
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (isGoalAchieved) Color(0xFF81C995) else Color.White.copy(alpha = 0.9f),
+                                        color = if (isGoalAchieved) Color(0xFF81C995) else Color.White.copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -438,33 +432,33 @@ fun TodayScreen(
                                         formatAmount(targetSummary.periodGoal)
                                     }
                                     Surface(
-                                        color = Color.White.copy(alpha = 0.16f),
+                                        color = Color.White.copy(alpha = 0.14f),
                                         shape = RoundedCornerShape(999.dp),
                                         border = BorderStroke(
                                             1.dp,
-                                            if (targetSummary.isCustomGoal) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.22f)
+                                            if (targetSummary.isCustomGoal) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
                                         ),
                                         modifier = Modifier.clickable(enabled = onSetDailyGoal != null) {
                                             showSetGoalDialog = true
                                         }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 text = "Goal: ${targetSummary.currencySymbol}$formattedGoal",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = Color.White,
                                                 maxLines = 1
                                             )
-                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Spacer(modifier = Modifier.width(3.dp))
                                             Icon(
                                                 imageVector = Icons.Default.Edit,
                                                 contentDescription = "Edit Goal",
-                                                tint = Color.White.copy(alpha = 0.9f),
-                                                modifier = Modifier.size(11.dp)
+                                                tint = Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(10.dp)
                                             )
                                         }
                                     }
@@ -475,235 +469,238 @@ fun TodayScreen(
                                 AnimatedGradientProgressBar(
                                     progress = p.coerceIn(0f, 1f),
                                     baseColor = progressColor,
-                                    trackColor = Color.White.copy(alpha = 0.22f),
+                                    trackColor = Color.White.copy(alpha = 0.20f),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(4.dp)
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
                             }
                         }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // Elevated 2x2 KPI Metric Cards (matching the blue-card Stitch design)
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ElevatedKpiCard(
-                        label = "Avg eCPM",
-                        value = "${summary.currencySymbol}${formatAmount(summary.ecpm)}",
-                        badgeText = if (summary.ecpm > 0) "↗ Live yield" else "No impressions",
-                        badgeBg = if (summary.ecpm > 0) SolarTheme.colors.successContainer else SolarTheme.colors.surfaceVariant,
-                        badgeColor = if (summary.ecpm > 0) SolarTheme.colors.onSuccessContainer else SolarTheme.colors.textSecondary,
-                        increaseText = HomeMetric.ECPM.increaseText(prev, summary),
-                        icon = Icons.Outlined.Info,
-                        onClick = { infoMetric = HomeMetric.ECPM },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ElevatedKpiCard(
-                        label = "Impressions",
-                        value = formatCompactNumber(summary.impressions),
-                        badgeText = if (summary.impressions > 0) "${summary.fillRate}% fill rate" else "0% fill rate",
-                        badgeBg = if (summary.impressions > 0) SolarTheme.colors.primaryContainer else SolarTheme.colors.surfaceVariant,
-                        badgeColor = if (summary.impressions > 0) {
-                            if (SolarTheme.colors.isDark) SolarTheme.colors.onPrimaryContainer else AdMobSelectedText
-                        } else {
-                            SolarTheme.colors.textSecondary
-                        },
-                        increaseText = HomeMetric.IMPRESSIONS.increaseText(prev, summary),
-                        icon = Icons.Default.RemoveRedEye,
-                        onClick = { infoMetric = HomeMetric.IMPRESSIONS },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ElevatedKpiCard(
-                        label = "CTR",
-                        value = "${summary.ctr}%",
-                        badgeText = "${formatCompactNumber(summary.clicks)} clicks",
-                        badgeBg = SolarTheme.colors.surfaceVariant,
-                        badgeColor = SolarTheme.colors.textSecondary,
-                        increaseText = HomeMetric.CTR.increaseText(prev, summary),
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        onClick = { infoMetric = HomeMetric.CTR },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ElevatedKpiCard(
-                        label = "Total Clicks",
-                        value = formatCompactNumber(summary.clicks),
-                        badgeText = if (summary.clicks > 0) "User actions" else "No clicks",
-                        badgeBg = SolarTheme.colors.surfaceVariant,
-                        badgeColor = SolarTheme.colors.textSecondary,
-                        increaseText = HomeMetric.CLICKS.increaseText(prev, summary),
-                        icon = Icons.Outlined.Info,
-                        onClick = { infoMetric = HomeMetric.CLICKS },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-        }
-
-        // Top Performing Apps Header
+        // Flat 3-up KPI Metric Row
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ElevatedKpiCard(
+                    label = "Avg eCPM",
+                    value = "${summary.currencySymbol}${formatAmount(summary.ecpm)}",
+                    badgeText = if (summary.ecpm > 0) "↗ Live yield" else "No imps",
+                    badgeBg = if (summary.ecpm > 0) SolarTheme.colors.successContainer else SolarTheme.colors.surfaceVariant,
+                    badgeColor = if (summary.ecpm > 0) SolarTheme.colors.onSuccessContainer else SolarTheme.colors.textSecondary,
+                    increaseText = HomeMetric.ECPM.increaseText(prev, summary),
+                    icon = Icons.Outlined.Info,
+                    onClick = { infoMetric = HomeMetric.ECPM },
+                    modifier = Modifier.weight(1f)
+                )
+                ElevatedKpiCard(
+                    label = "Impressions",
+                    value = formatCompactNumber(summary.impressions),
+                    badgeText = if (summary.impressions > 0) "${summary.fillRate}% fill" else "0% fill",
+                    badgeBg = if (summary.impressions > 0) SolarTheme.colors.primaryContainer else SolarTheme.colors.surfaceVariant,
+                    badgeColor = if (summary.impressions > 0) {
+                        if (SolarTheme.colors.isDark) SolarTheme.colors.onPrimaryContainer else AdMobSelectedText
+                    } else {
+                        SolarTheme.colors.textSecondary
+                    },
+                    increaseText = HomeMetric.IMPRESSIONS.increaseText(prev, summary),
+                    icon = Icons.Default.RemoveRedEye,
+                    onClick = { infoMetric = HomeMetric.IMPRESSIONS },
+                    modifier = Modifier.weight(1f)
+                )
+                ElevatedKpiCard(
+                    label = "CTR",
+                    value = "${summary.ctr}%",
+                    badgeText = "${formatCompactNumber(summary.clicks)} clicks",
+                    badgeBg = SolarTheme.colors.surfaceVariant,
+                    badgeColor = SolarTheme.colors.textSecondary,
+                    increaseText = HomeMetric.CTR.increaseText(prev, summary),
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
+                    onClick = { infoMetric = HomeMetric.CTR },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // Top Performing Apps Header
+        val visibleApps = apps.filterNot { it.id in hiddenAppIds }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Top Performing Apps",
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = SolarTheme.colors.textPrimary
                 )
-                if (apps.isNotEmpty()) {
-                    Text(
-                        text = "View all →",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SolarAmber,
-                        modifier = Modifier.clickable { onViewAllApps() }
-                    )
-                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
-        if (apps.isEmpty()) {
+        if (visibleApps.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, SolarTheme.colors.borderMedium)
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "No apps connected yet",
+                            text = if (apps.isNotEmpty()) "All apps are hidden" else "No apps connected yet",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = SolarTheme.colors.textPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Applications registered in your Google AdMob account will appear here.",
+                            text = if (apps.isNotEmpty()) "Open Apps to unhide or enable Show all." else "Applications registered in your Google AdMob account will appear here.",
                             fontSize = 11.sp,
                             color = SolarTheme.colors.textSecondary,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
+                        if (apps.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Show all →",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SolarAmber,
+                                modifier = Modifier.clickable { onViewAllApps() }
+                            )
+                        }
                     }
                 }
             }
         } else {
-            val topApps = apps.take(4)
-            val topKeys = uniqueKeys(topApps) { "today_" + it.id }
-            val totalAppRevenue = apps.sumOf { it.todayRevenue }.coerceAtLeast(0.01)
-            itemsIndexed(topApps, key = { i, _ -> topKeys[i] }) { _, app ->
-                val shareRatio = (app.todayRevenue / totalAppRevenue).toFloat().coerceIn(0f, 1f)
-                val sharePct = ((shareRatio * 1000).toInt() / 10.0)
+            item {
+                val topApps = visibleApps.take(4)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 5.dp)
-                        .shadow(
-                            elevation = 2.dp,
-                            shape = RoundedCornerShape(20.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.04f)
-                        )
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp))
-                        .clickable { onSelectApp(app) },
+                        .padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
                     color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(20.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        topApps.forEachIndexed { index, app ->
+                            val isAppPositive = app.deltaVsYesterday >= 0.0
+                            val deltaColor = if (isAppPositive) BotanicalGreen else CoralCrimson
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectApp(app) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
                             ) {
-                                AppIcon(app = app, size = 40.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f, fill = false)) {
-                                    Text(
-                                        text = app.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SolarTheme.colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "${formatCompactNumber(app.totalImpressions)} imp • ${summary.currencySymbol}${formatAmount(app.avgEcpm)} eCPM",
-                                        fontSize = 11.sp,
-                                        color = SolarTheme.colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        AppIcon(app = app, size = 32.dp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(
+                                                text = app.name,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = SolarTheme.colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(1.dp))
+                                            Text(
+                                                text = "${formatCompactNumber(app.totalImpressions)} imp • ${summary.currencySymbol}${formatAmount(app.avgEcpm)} eCPM",
+                                                fontSize = 11.sp,
+                                                color = SolarTheme.colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(10.dp))
+
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "${summary.currencySymbol}${formatAmount(app.todayRevenue)}",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SolarTheme.colors.textPrimary
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = if (isAppPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                                contentDescription = null,
+                                                tint = deltaColor,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = "${if (isAppPositive) "+" else "-"}${summary.currencySymbol}${formatAmount(abs(app.deltaVsYesterday))}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = deltaColor
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "${summary.currencySymbol}${formatAmount(app.todayRevenue)}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SolarTheme.colors.textPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "$sharePct% share",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = BotanicalGreen
+                            if (index < topApps.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    thickness = 1.dp,
+                                    color = SolarTheme.colors.borderSubtle
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            thickness = 1.dp,
+                            color = SolarTheme.colors.borderSubtle
+                        )
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(SolarTheme.colors.borderSubtle)
+                                .clickable { onViewAllApps() }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(shareRatio)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(SolarAmber)
+                            Text(
+                                text = if (visibleApps.size > 4) "Show all (${visibleApps.size}) →" else "Show all →",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SolarAmber
                             )
                         }
                     }
@@ -713,25 +710,19 @@ fun TodayScreen(
 
         // Network Health Status Row
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 4.dp,
-                        shape = RoundedCornerShape(16.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.12f),
-                        spotColor = Color.Black.copy(alpha = 0.16f)
-                    )
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(16.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1127,18 +1118,13 @@ private fun ElevatedKpiCard(
 ) {
     Surface(
         modifier = modifier
-            .shadow(
-                elevation = 2.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = Color.Black.copy(alpha = 0.04f)
-            )
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp))
             .clickable { onClick() },
         color = SolarTheme.colors.cardBackground,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(12.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1146,24 +1132,26 @@ private fun ElevatedKpiCard(
             ) {
                 Text(
                     text = label,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = SolarTheme.colors.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                     imageVector = icon,
                     contentDescription = "$label details",
                     tint = SolarTheme.colors.textMuted,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = value,
-                    fontSize = 24.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = SolarTheme.colors.textPrimary,
                     maxLines = 1,
@@ -1173,23 +1161,23 @@ private fun ElevatedKpiCard(
                     IncreaseChip(
                         text = it,
                         color = BotanicalGreen,
-                        modifier = Modifier.padding(start = 6.dp)
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Surface(
                 color = badgeBg,
                 shape = RoundedCornerShape(999.dp)
             ) {
                 Text(
                     text = badgeText,
-                    fontSize = 11.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = badgeColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }

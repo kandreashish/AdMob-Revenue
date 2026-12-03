@@ -92,23 +92,23 @@ fun BubbleTodayBanner() {
 
     val primary = MaterialTheme.colorScheme.primary
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .clickable { BubblePromo.open() }
     ) {
         Row(
             Modifier
                 .background(Brush.horizontalGradient(listOf(primary.copy(alpha = 0.14f), Color(0xFF12B5CB).copy(alpha = 0.10f))))
-                .padding(14.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(40.dp).background(Brush.linearGradient(listOf(primary, Color(0xFF12B5CB))), CircleShape),
+                Modifier.size(34.dp).background(Brush.linearGradient(listOf(primary, Color(0xFF12B5CB))), CircleShape),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Outlined.Layers, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(12.dp))
+            ) { Icon(Icons.Outlined.Layers, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

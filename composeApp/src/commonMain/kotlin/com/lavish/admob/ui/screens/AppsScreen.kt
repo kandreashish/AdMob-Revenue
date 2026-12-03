@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,40 +82,54 @@ import com.lavish.admob.ui.utils.formatCompactNumber
 @Composable
 fun AppsScreen(
     apps: List<AppMonetization>,
-    accountName: String = "My AdMob",
+    accountName: String = "AdDash",
     avatarUrl: String? = null,
     isOffline: Boolean = false,
+    hiddenAppIds: Set<String> = emptySet(),
     onSelectApp: (AppMonetization) -> Unit,
     onAddApp: (name: String, platform: String) -> Unit,
-    onAccountClick: () -> Unit
+    onAccountClick: () -> Unit,
+    onToggleHideApp: ((AppMonetization) -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedPlatform by remember { mutableStateOf(PlatformFilter.ALL) }
+    var showAllApps by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var newAppName by remember { mutableStateOf("") }
     var newAppPlatform by remember { mutableStateOf("Android") }
 
-    val filteredApps = remember(apps, searchQuery, selectedPlatform) { apps.filter { app ->
-        val matchesPlatform = when (selectedPlatform) {
-            PlatformFilter.ALL -> true
-            PlatformFilter.IOS -> app.platform.equals("iOS", ignoreCase = true)
-            PlatformFilter.ANDROID -> app.platform.equals("Android", ignoreCase = true)
+    val hiddenCount = remember(apps, hiddenAppIds) { apps.count { it.id in hiddenAppIds } }
+    val filteredApps = remember(apps, searchQuery, selectedPlatform, hiddenAppIds, showAllApps) {
+        apps.filter { app ->
+            val matchesVisibility = showAllApps || app.id !in hiddenAppIds
+            val matchesPlatform = when (selectedPlatform) {
+                PlatformFilter.ALL -> true
+                PlatformFilter.IOS -> app.platform.equals("iOS", ignoreCase = true)
+                PlatformFilter.ANDROID -> app.platform.equals("Android", ignoreCase = true)
+            }
+            val matchesQuery = searchQuery.isBlank() || app.name.contains(searchQuery, ignoreCase = true)
+            matchesVisibility && matchesPlatform && matchesQuery
         }
-        val matchesQuery = searchQuery.isBlank() || app.name.contains(searchQuery, ignoreCase = true)
-        matchesPlatform && matchesQuery
-    } }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         // Header
         item {
+            val activeCount = apps.size - hiddenCount
+            val subtitleText = when {
+                hiddenCount > 0 && isOffline -> "$activeCount Active • $hiddenCount Hidden (Cached)"
+                hiddenCount > 0 -> "$activeCount Active • $hiddenCount Hidden"
+                isOffline -> "${apps.size} Connected Apps (Cached)"
+                else -> "${apps.size} Connected AdMob Applications"
+            }
             SolarHeader(
                 title = "Your Apps",
-                subtitle = if (isOffline) "${apps.size} Connected Apps (Cached)" else "${apps.size} Connected AdMob Applications",
+                subtitle = subtitleText,
                 accountName = accountName,
                 avatarUrl = avatarUrl,
                 isOffline = isOffline,
@@ -121,50 +137,99 @@ fun AppsScreen(
             )
         }
 
-        // Search Bar
+        // Search Bar + Show All Filter Toggle
         item {
-            Surface(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .border(1.dp, SolarTheme.colors.borderMedium, RoundedCornerShape(999.dp)),
-                color = SolarTheme.colors.cardBackground
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .border(1.dp, SolarTheme.colors.borderMedium, RoundedCornerShape(999.dp)),
+                    color = SolarTheme.colors.cardBackground
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = SolarTheme.colors.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search apps by name...",
-                                fontSize = 13.sp,
-                                color = SolarTheme.colors.textSecondary
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = SolarTheme.colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search apps...",
+                                    fontSize = 13.sp,
+                                    color = SolarTheme.colors.textSecondary
+                                )
+                            }
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SolarTheme.colors.textPrimary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = SolarTheme.colors.textPrimary
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                    }
+                }
+
+                val filterBg = if (showAllApps) SolarTheme.colors.primaryContainer else SolarTheme.colors.cardBackground
+                val filterBorder = if (showAllApps) {
+                    if (SolarTheme.colors.isDark) SolarTheme.colors.primary.copy(alpha = 0.5f)
+                    else com.lavish.admob.theme.AdMobSelectedBorder
+                } else {
+                    SolarTheme.colors.borderMedium
+                }
+                val filterTextColor = if (showAllApps) {
+                    if (SolarTheme.colors.isDark) SolarTheme.colors.onPrimaryContainer else com.lavish.admob.theme.AdMobSelectedText
+                } else {
+                    SolarTheme.colors.textSecondary
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .border(1.dp, filterBorder, RoundedCornerShape(999.dp))
+                        .clickable { showAllApps = !showAllApps },
+                    color = filterBg,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (showAllApps) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = "Show all apps",
+                            tint = filterTextColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (hiddenCount > 0 && !showAllApps) "Show all (+$hiddenCount)" else "Show all",
+                            fontSize = 11.sp,
+                            fontWeight = if (showAllApps) FontWeight.Bold else FontWeight.Medium,
+                            color = filterTextColor,
+                            maxLines = 1
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
         // Platform Filter Tabs
@@ -175,7 +240,7 @@ fun AppsScreen(
                 labelProvider = { it.label },
                 onSelect = { selectedPlatform = it }
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (filteredApps.isEmpty()) {
@@ -183,28 +248,43 @@ fun AppsScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, SolarTheme.colors.borderSubtle)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val allHidden = apps.isNotEmpty() && hiddenCount == apps.size && !showAllApps && searchQuery.isBlank()
                         Text(
-                            text = if (searchQuery.isNotBlank()) "No matching apps found" else "No AdMob apps registered yet",
+                            text = when {
+                                allHidden -> "All apps are hidden"
+                                searchQuery.isNotBlank() -> "No matching apps found"
+                                else -> "No AdMob apps registered yet"
+                            },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SolarTheme.colors.textPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (searchQuery.isNotBlank()) "Try clearing your search query or filter" else "Link an application registered in your AdMob console below.",
+                            text = when {
+                                allHidden -> "Enable \"Show all\" above to view and unhide your apps."
+                                searchQuery.isNotBlank() -> "Try clearing your search query or filter"
+                                else -> "Link an application registered in your AdMob console below."
+                            },
                             fontSize = 12.sp,
                             color = SolarTheme.colors.textSecondary,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
+                        if (allHidden || (hiddenCount > 0 && !showAllApps)) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(onClick = { showAllApps = true }) {
+                                Text("Show all apps", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SolarAmber)
+                            }
+                        }
                     }
                 }
             }
@@ -212,21 +292,17 @@ fun AppsScreen(
             // Detailed App Cards
             val appKeys = uniqueKeys(filteredApps) { it.id }
             itemsIndexed(filteredApps, key = { i, _ -> appKeys[i] }, contentType = { _, _ -> "app" }) { _, app ->
+                val isHidden = app.id in hiddenAppIds
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 5.dp)
-                        .shadow(
-                            elevation = 2.dp,
-                            shape = RoundedCornerShape(20.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.04f)
-                        )
-                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp))
                         .clickable { onSelectApp(app) },
-                    color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(20.dp)
+                    color = if (isHidden) SolarTheme.colors.surfaceVariant.copy(alpha = 0.55f) else SolarTheme.colors.cardBackground,
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         // App Card Header Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -237,17 +313,35 @@ fun AppsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
-                                AppIcon(app = app, size = 36.dp)
-                                Spacer(modifier = Modifier.width(10.dp))
+                                AppIcon(app = app, size = 32.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                                    Text(
-                                        text = app.name,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SolarTheme.colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = app.name,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SolarTheme.colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isHidden) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                color = SolarTheme.colors.surfaceVariant,
+                                                shape = RoundedCornerShape(999.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Hidden",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = SolarTheme.colors.textSecondary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = "${app.platform} • ${app.category}",
                                         fontSize = 11.sp,
@@ -258,15 +352,29 @@ fun AppsScreen(
                                 }
                             }
 
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = "Details",
-                                tint = SolarTheme.colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (onToggleHideApp != null) {
+                                    Icon(
+                                        imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                        contentDescription = if (isHidden) "Unhide ${app.name}" else "Hide ${app.name}",
+                                        tint = if (isHidden) SolarAmber else SolarTheme.colors.textMuted,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onToggleHideApp(app) }
+                                            .padding(5.dp)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Details",
+                                    tint = SolarTheme.colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         // Revenue and Delta Row
                         Row(
@@ -283,7 +391,7 @@ fun AppsScreen(
                                 )
                                 Text(
                                     text = "$${formatAmount(app.todayRevenue)}",
-                                    fontSize = 22.sp,
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = SolarTheme.colors.textPrimary,
                                     maxLines = 1
@@ -317,23 +425,23 @@ fun AppsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         // Ad Unit Format Split Bar & Breakdown
                         FormatSegmentedBar(formats = app.formats)
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         // Quick Metrics Footer Row - 3 equal columns for perfect compact screen fit
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = SolarTheme.colors.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(
@@ -386,11 +494,11 @@ fun AppsScreen(
 
         // Link New App Action Button
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .border(1.dp, SolarAmber.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
                     .clickable { showAddDialog = true },

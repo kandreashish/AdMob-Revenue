@@ -8,7 +8,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.lavish.admob.RepositoryHolder
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
@@ -51,7 +50,6 @@ class DataSyncWorker(
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        GoogleSignIn.getLastSignedInAccount(ctx) ?: return Result.success()
         val repo = RepositoryHolder.get(ctx)
         if (!repo.session.value.isLoggedIn || !repo.backgroundSyncEnabled.value) return Result.success()
 

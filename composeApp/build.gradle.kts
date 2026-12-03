@@ -21,6 +21,34 @@ val mixpanelToken: String = (project.findProperty("mixpanel.token") as? String)
     ?: System.getenv("MIXPANEL_TOKEN")
     ?: ""
 
+val appVersionName: String = (project.findProperty("app.versionName") as? String) ?: "0.1.0"
+val appVersionCode: Int = (project.findProperty("app.versionCode") as? String)?.toIntOrNull() ?: 1
+
+val generatedVersionOutputDir = layout.buildDirectory.dir("generated/source/appversion/kotlin")
+
+val generateAppVersionConfig by tasks.registering {
+    inputs.property("appVersionName", appVersionName)
+    inputs.property("appVersionCode", appVersionCode)
+    outputs.dir(generatedVersionOutputDir)
+    doLast {
+        val targetFile = generatedVersionOutputDir.get().file("com/lavish/admob/model/AppBuildConfig.kt").asFile
+        targetFile.parentFile.mkdirs()
+        targetFile.writeText(
+            """
+            package com.lavish.admob.model
+
+            /**
+             * Auto-generated from Gradle project properties (app.versionName / app.versionCode).
+             */
+            object AppBuildConfig {
+                const val VERSION_NAME: String = "$appVersionName"
+                const val VERSION_CODE: Int = $appVersionCode
+            }
+            """.trimIndent()
+        )
+    }
+}
+
 val generatedOutputDir = layout.buildDirectory.dir("generated/source/mixpanel/kotlin")
 
 val generateMixpanelConfig by tasks.registering {
@@ -102,6 +130,7 @@ kotlin {
         }
         commonMain {
             kotlin.srcDir(generateMixpanelConfig)
+            kotlin.srcDir(generateAppVersionConfig)
             dependencies {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)

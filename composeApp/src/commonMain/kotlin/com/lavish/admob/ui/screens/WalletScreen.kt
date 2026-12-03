@@ -71,7 +71,7 @@ import com.lavish.admob.theme.SolarTheme
 fun WalletScreen(
     wallet: WalletSummary,
     publisherId: String,
-    accountName: String = "My AdMob",
+    accountName: String = "AdDash",
     avatarUrl: String? = null,
     isOffline: Boolean = false,
     onProfileClick: () -> Unit,
@@ -84,7 +84,7 @@ fun WalletScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SolarTheme.colors.background),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         // 1. Header
         item {
@@ -104,19 +104,13 @@ fun WalletScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 3.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.05f)
-                    )
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(22.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(22.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp)
+                    modifier = Modifier.padding(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -161,14 +155,14 @@ fun WalletScreen(
 
                     Text(
                         text = "$${formatAmount(wallet.unpaidBalance)}",
-                        fontSize = 30.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = SolarTheme.colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Progress bar towards $100 payout threshold
                     Row(
@@ -203,17 +197,17 @@ fun WalletScreen(
                         strokeCap = StrokeCap.Round
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Next disbursement banner
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = SolarTheme.colors.primaryContainer.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, SolarAmber.copy(alpha = 0.25f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -244,23 +238,17 @@ fun WalletScreen(
 
         // 3. Linked Payment Method Card
         item {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .shadow(
-                        elevation = 2.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.04f)
-                    )
-                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(20.dp)),
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(14.dp)),
                 color = SolarTheme.colors.cardBackground,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -368,22 +356,22 @@ fun WalletScreen(
 
         // 4. Account Health & Policy Shields
         item {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Ad Serving Card
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(16.dp)),
+                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
                     color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -430,11 +418,11 @@ fun WalletScreen(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(16.dp)),
+                        .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
                     color = SolarTheme.colors.cardBackground,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -479,11 +467,11 @@ fun WalletScreen(
 
         // 5. Past Payout Transfers Archive
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -545,7 +533,7 @@ fun WalletScreen(
                         onDownloadReceipt(payout)
                     }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
@@ -560,15 +548,15 @@ private fun PayoutTransferCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(16.dp)),
+            .padding(horizontal = 12.dp)
+            .border(1.dp, SolarTheme.colors.borderSubtle, RoundedCornerShape(12.dp)),
         color = SolarTheme.colors.cardBackground,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
