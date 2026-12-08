@@ -64,6 +64,7 @@ import com.lavish.admob.theme.BotanicalGreenLight
 import com.lavish.admob.theme.SolarAmber
 import com.lavish.admob.theme.SolarTheme
 import com.lavish.admob.platform.PlatformSlots
+import com.lavish.admob.ui.components.AnimatedNumberText
 import com.lavish.admob.ui.components.FireworksLottie
 import com.lavish.admob.ui.navigation.BackHandler
 import com.lavish.admob.ui.utils.PlatformLandscapeEffect
@@ -278,8 +279,9 @@ fun FullScreenEarningScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Big amount with a soft blue glow; bounces on every increase (draw-phase only)
-            Text(
-                text = "${summary.currencySymbol}${formatAmount(summary.todayRevenue)}",
+            AnimatedNumberText(
+                targetValue = summary.todayRevenue,
+                formatter = { "${summary.currencySymbol}${formatAmount(it)}" },
                 fontSize = 96.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimaryColor,
@@ -315,8 +317,9 @@ fun FullScreenEarningScreen(
             // ▲ $132.40 vs yesterday
             val delta = summary.todayRevenue - summary.yesterdayRevenue
             val isUp = delta >= 0
-            Text(
-                text = "${if (isUp) "▲" else "▼"} ${summary.currencySymbol}${formatAmount(kotlin.math.abs(delta))} vs yesterday",
+            AnimatedNumberText(
+                targetValue = kotlin.math.abs(delta),
+                formatter = { "${if (isUp) "▲" else "▼"} ${summary.currencySymbol}${formatAmount(it)} vs yesterday" },
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isUp) liveGreen else downRed
@@ -330,10 +333,45 @@ fun FullScreenEarningScreen(
                 horizontalArrangement = Arrangement.spacedBy(32.dp),
                 modifier = Modifier.graphicsLayer { alpha = kpiAlpha }
             ) {
-                HudStat("eCPM", "${summary.currencySymbol}${formatAmount(summary.ecpm)}", textSecondaryColor, statValueColor)
-                HudStat("Impressions", formatCompactNumber(summary.impressions), textSecondaryColor, statValueColor)
-                HudStat("CTR", "${summary.ctr}%", textSecondaryColor, statValueColor)
-                HudStat("Goal", "$goalPct%", textSecondaryColor, statValueColor)
+                HudStat("eCPM", "${summary.currencySymbol}${formatAmount(summary.ecpm)}", textSecondaryColor, statValueColor) {
+                    AnimatedNumberText(
+                        targetValue = summary.ecpm,
+                        formatter = { "${summary.currencySymbol}${formatAmount(it)}" },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statValueColor
+                    )
+                }
+                HudStat("Impressions", formatCompactNumber(summary.impressions), textSecondaryColor, statValueColor) {
+                    AnimatedNumberText(
+                        targetValue = summary.impressions,
+                        formatter = { formatCompactNumber(it) },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statValueColor
+                    )
+                }
+                HudStat("CTR", "${summary.ctr}%", textSecondaryColor, statValueColor) {
+                    AnimatedNumberText(
+                        targetValue = summary.ctr,
+                        formatter = { v ->
+                            val rounded = (v * 100.0).toInt() / 100.0
+                            "$rounded%"
+                        },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statValueColor
+                    )
+                }
+                HudStat("Goal", "$goalPct%", textSecondaryColor, statValueColor) {
+                    AnimatedNumberText(
+                        targetValue = goalPct,
+                        formatter = { "$it%" },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statValueColor
+                    )
+                }
             }
         }
 
@@ -521,10 +559,20 @@ private fun HudLastSync(lastSyncMs: Long, color: Color, modifier: Modifier = Mod
 }
 
 @Composable
-private fun HudStat(label: String, value: String, labelColor: Color, valueColor: Color) {
+private fun HudStat(
+    label: String,
+    value: String,
+    labelColor: Color,
+    valueColor: Color,
+    valueContent: (@Composable () -> Unit)? = null
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = label, fontSize = 12.sp, fontWeight = FontWeight.Normal, color = labelColor)
-        Text(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = valueColor)
+        if (valueContent != null) {
+            valueContent()
+        } else {
+            Text(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = valueColor)
+        }
     }
 }
 

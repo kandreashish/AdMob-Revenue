@@ -14,6 +14,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.time.Clock
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,6 +32,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Mixpanel analytics client for Kotlin Multiplatform (Android, Desktop JVM, iOS).
@@ -50,13 +54,22 @@ class MixpanelTracker(
             connectTimeoutMillis = 10_000
         }
     },
-    private val isPlatformEnabled: Boolean = isMixpanelSupported()
+    private val isPlatformEnabled: Boolean = isMixpanelSupported(),
+    private val trackBatchSender: (suspend (List<JsonObject>) -> Boolean)? = null
 ) {
-    // ---- Batched event queue: bounded, flushed every FLUSH_INTERVAL_MS or when BATCH_SIZE is reached ----
+    // ---- Batched event queue: bounded, persisted in settings, FIFO-ordered via commandChannel ----
+    private sealed interface QueueCommand {
+        data class Add(val event: JsonObject, val flushImmediately: Boolean) : QueueCommand
+        data class Flush(val completion: CompletableDeferred<Unit>? = null) : QueueCommand
+    }
+
     private val queueLock = Mutex()
     private val queue = ArrayDeque<JsonObject>()
+    private val commandChannel = Channel<QueueCommand>(Channel.UNLIMITED)
+    @kotlin.concurrent.Volatile private var consumerJob: Job? = null
     @kotlin.concurrent.Volatile private var flushLoop: Job? = null
     private val flushLock = Mutex()
+    private val jsonCodec = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Returns true if this platform supports Mixpanel tracking (Android and iOS). */
     val isSupportedOnPlatform: Boolean
@@ -69,11 +82,12 @@ class MixpanelTracker(
     companion object {
         private const val KEY_DISTINCT_ID = "solarad_mixpanel_distinct_id"
         private const val KEY_IS_IDENTIFIED = "solarad_mixpanel_is_identified"
+        private const val KEY_PENDING_EVENTS = "solarad_mixpanel_pending_events"
         private const val TRACK_ENDPOINT = "https://api.mixpanel.com/track"
         private const val ENGAGE_ENDPOINT = "https://api.mixpanel.com/engage"
         private const val MAX_QUEUE = 500
-        private const val BATCH_SIZE = 50
-        private const val FLUSH_INTERVAL_MS = 45_000L
+        private const val BATCH_SIZE = 10
+        private const val FLUSH_INTERVAL_MS = 10_000L
 
         val instance: MixpanelTracker by lazy { MixpanelTracker() }
     }
@@ -92,6 +106,37 @@ class MixpanelTracker(
         } else {
             currentDistinctId = savedId
             isIdentified = settings.getBoolean(KEY_IS_IDENTIFIED, false)
+        }
+
+        // Restore any events that were queued before the previous process exited
+        restorePersistedQueue()
+        if (isEnabled && queue.isNotEmpty()) {
+            ensureQueueConsumer()
+            ensureFlushLoop()
+            commandChannel.trySend(QueueCommand.Flush())
+        }
+    }
+
+    private fun restorePersistedQueue() {
+        val raw = settings?.getStringOrNull(KEY_PENDING_EVENTS) ?: return
+        if (raw.isBlank()) return
+        runCatching {
+            val parsed = jsonCodec.parseToJsonElement(raw).jsonArray
+            parsed.forEach { element ->
+                queue.addLast(element.jsonObject)
+            }
+            while (queue.size > MAX_QUEUE) queue.removeFirst()
+        }.onFailure {
+            settings.remove(KEY_PENDING_EVENTS)
+        }
+    }
+
+    private fun persistQueueLocked() {
+        if (settings == null) return
+        if (queue.isEmpty()) {
+            settings.remove(KEY_PENDING_EVENTS)
+        } else {
+            settings.putString(KEY_PENDING_EVENTS, JsonArray(queue.toList()).toString())
         }
     }
 
@@ -121,8 +166,10 @@ class MixpanelTracker(
                 eventName = "\$identify",
                 properties = mapOf(
                     "distinct_id" to cleanUserId,
+                    "\$identified_id" to cleanUserId,
                     "\$anon_distinct_id" to previousAnonId
-                )
+                ),
+                flushImmediately = true
             )
         }
 
@@ -175,7 +222,11 @@ class MixpanelTracker(
     /**
      * Track a specific event with properties.
      */
-    fun track(eventName: String, properties: Map<String, Any?> = emptyMap()) {
+    fun track(
+        eventName: String,
+        properties: Map<String, Any?> = emptyMap(),
+        flushImmediately: Boolean = false
+    ) {
         if (!isPlatformEnabled) return
         if (token.isBlank()) {
             println("[Mixpanel] Token not configured. Event '$eventName' skipped.")
@@ -199,19 +250,41 @@ class MixpanelTracker(
             put("properties", eventProperties.toJsonObject())
         }
 
-        enqueue(eventObject)
+        enqueue(eventObject, flushImmediately = flushImmediately)
     }
 
-    private fun enqueue(event: JsonObject) {
+    private fun enqueue(event: JsonObject, flushImmediately: Boolean = false) {
         if (!isPlatformEnabled) return
-        scope.launch {
-            val size = queueLock.withLock {
-                queue.addLast(event)
-                while (queue.size > MAX_QUEUE) queue.removeFirst() // drop oldest when offline for long
-                queue.size
+        ensureQueueConsumer()
+        commandChannel.trySend(QueueCommand.Add(event, flushImmediately))
+    }
+
+    private fun ensureQueueConsumer() {
+        if (!isPlatformEnabled || consumerJob?.isActive == true) return
+        consumerJob = scope.launch {
+            for (cmd in commandChannel) {
+                when (cmd) {
+                    is QueueCommand.Add -> {
+                        val size = queueLock.withLock {
+                            queue.addLast(cmd.event)
+                            while (queue.size > MAX_QUEUE) queue.removeFirst() // drop oldest when offline for long
+                            persistQueueLocked()
+                            queue.size
+                        }
+                        ensureFlushLoop()
+                        if (cmd.flushImmediately || size >= BATCH_SIZE) {
+                            flushNow()
+                        }
+                    }
+                    is QueueCommand.Flush -> {
+                        try {
+                            flushNow()
+                        } finally {
+                            cmd.completion?.complete(Unit)
+                        }
+                    }
+                }
             }
-            ensureFlushLoop()
-            if (size >= BATCH_SIZE) flushNow()
         }
     }
 
@@ -220,7 +293,7 @@ class MixpanelTracker(
         flushLoop = scope.launch {
             while (isActive) {
                 delay(FLUSH_INTERVAL_MS)
-                flushNow()
+                commandChannel.trySend(QueueCommand.Flush())
             }
         }
     }
@@ -228,7 +301,20 @@ class MixpanelTracker(
     /** Sends all queued events now (call when the app goes to background). Safe to call from any thread. */
     fun flush() {
         if (!isPlatformEnabled) return
-        scope.launch { flushNow() }
+        ensureQueueConsumer()
+        commandChannel.trySend(QueueCommand.Flush())
+    }
+
+    /**
+     * Enqueues a flush and suspends until all currently queued events have been attempted.
+     * Intended for background WorkManager jobs so the worker does not exit before upload completes.
+     */
+    suspend fun flushAndWait() {
+        if (!isPlatformEnabled) return
+        ensureQueueConsumer()
+        val done = CompletableDeferred<Unit>()
+        commandChannel.trySend(QueueCommand.Flush(done))
+        done.await()
     }
 
     private suspend fun flushNow(): Unit = flushLock.withLock {
@@ -237,20 +323,27 @@ class MixpanelTracker(
             val batch = queueLock.withLock {
                 if (queue.isEmpty()) return@withLock emptyList()
                 val n = minOf(BATCH_SIZE, queue.size)
-                List(n) { queue.removeFirst() }
+                val taken = List(n) { queue.removeFirst() }
+                persistQueueLocked()
+                taken
             }
             if (batch.isEmpty()) return@withLock
             val ok = try {
-                val response = httpClient.post(TRACK_ENDPOINT) {
-                    contentType(ContentType.Application.Json)
-                    header("Accept", "text/plain")
-                    setBody(JsonArray(batch).toString())
+                val override = trackBatchSender
+                if (override != null) {
+                    override(batch)
+                } else {
+                    val response = httpClient.post(TRACK_ENDPOINT) {
+                        contentType(ContentType.Application.Json)
+                        header("Accept", "text/plain")
+                        setBody(JsonArray(batch).toString())
+                    }
+                    val body = response.bodyAsText()
+                    val success = response.status.isSuccess() && body.trim() == "1"
+                    if (!success) println("[Mixpanel] Batch(${batch.size}) response: HTTP ${response.status.value} ($body)")
+                    // 4xx = malformed payload; don't retry forever
+                    success || response.status.value in 400..499
                 }
-                val body = response.bodyAsText()
-                val success = response.status.isSuccess() && body.trim() == "1"
-                if (!success) println("[Mixpanel] Batch(${batch.size}) response: HTTP ${response.status.value} ($body)")
-                // 4xx = malformed payload; don't retry forever
-                success || response.status.value in 400..499
             } catch (e: Exception) {
                 println("[Mixpanel] Batch error: ${e.message}")
                 false
@@ -260,6 +353,7 @@ class MixpanelTracker(
                 queueLock.withLock {
                     batch.asReversed().forEach { queue.addFirst(it) }
                     while (queue.size > MAX_QUEUE) queue.removeLast()
+                    persistQueueLocked()
                 }
                 return@withLock
             }
@@ -409,7 +503,8 @@ class MixpanelTracker(
                 "email" to email,
                 "publisher_id" to publisherId,
                 "user_name" to userName
-            )
+            ),
+            flushImmediately = true
         )
     }
 
@@ -432,7 +527,8 @@ class MixpanelTracker(
     fun trackUserLoggedOut(userId: String) {
         track(
             "User: Logged Out",
-            mapOf("user_id" to userId)
+            mapOf("user_id" to userId),
+            flushImmediately = true
         )
         reset()
     }
@@ -500,7 +596,7 @@ class MixpanelTracker(
             topEarningAppName = topEarningAppName
         )
 
-        track("Revenue: Today Earnings Synced", props)
+        track("Revenue: Today Earnings Synced", props, flushImmediately = true)
 
         // Also update the User Profile in Mixpanel with the latest revenue and performance stats
         setUserProfile(

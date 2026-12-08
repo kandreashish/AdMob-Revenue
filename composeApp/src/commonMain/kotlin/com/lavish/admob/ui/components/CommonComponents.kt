@@ -398,7 +398,8 @@ fun MetricTwinCard(
     icon: ImageVector? = null,
     increaseText: String? = null,
     onInfoClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    valueContent: (@Composable () -> Unit)? = null
 ) {
     Surface(
         modifier = modifier
@@ -449,15 +450,21 @@ fun MetricTwinCard(
             Spacer(modifier = Modifier.height(2.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = value,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SolarTheme.colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                if (valueContent != null) {
+                    Box(modifier = Modifier.weight(1f, fill = false)) {
+                        valueContent()
+                    }
+                } else {
+                    Text(
+                        text = value,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SolarTheme.colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
                 if (increaseText != null) {
                     IncreaseChip(text = increaseText, color = IncreaseGreen, modifier = Modifier.padding(start = 4.dp))
                 }

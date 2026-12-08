@@ -80,6 +80,7 @@ import com.lavish.admob.model.HourlyLogEntry
 import com.lavish.admob.model.SyncLogStatus
 import com.lavish.admob.data.ReportLine
 import com.lavish.admob.data.ReportPreferences
+import com.lavish.admob.ui.components.AnimatedNumberText
 import com.lavish.admob.ui.components.AppIcon
 import com.lavish.admob.ui.components.CompactPlatformIcon
 import com.lavish.admob.ui.components.ShimmerTable
@@ -305,13 +306,33 @@ fun ReportsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ReportMetric.entries.forEach { m ->
+                    val rawVal = result.totals.value(m)
+                    val hasReq = result.totals.hasRequestData
+                    val isMissingRequestData = !hasReq && (
+                        m == ReportMetric.MATCH_RATE ||
+                            m == ReportMetric.SHOW_RATE ||
+                            m == ReportMetric.REQUESTS ||
+                            m == ReportMetric.MATCHED_REQUESTS
+                        )
                     Scorecard(
                         metric = m,
-                        value = formatMetric(m, result.totals.value(m), currencySymbol, requestData = result.totals.hasRequestData),
+                        value = formatMetric(m, rawVal, currencySymbol, requestData = hasReq),
                         change = result.change(m),
                         warn = m == ReportMetric.CTR && isHighCtr(result.totals),
                         selected = m == chartMetric,
-                        onClick = { chartMetricName = m.name }
+                        onClick = { chartMetricName = m.name },
+                        valueContent = if (isMissingRequestData) null else {
+                            {
+                                AnimatedNumberText(
+                                    targetValue = rawVal,
+                                    formatter = { formatMetric(m, it, currencySymbol, requestData = hasReq) },
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (m == ReportMetric.CTR && isHighCtr(result.totals)) CoralCrimson else SolarTheme.colors.textPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     )
                 }
             }
@@ -607,7 +628,15 @@ private fun TableRow(
 }
 
 @Composable
-private fun Scorecard(metric: ReportMetric, value: String, change: Double?, selected: Boolean, warn: Boolean = false, onClick: () -> Unit) {
+private fun Scorecard(
+    metric: ReportMetric,
+    value: String,
+    change: Double?,
+    selected: Boolean,
+    warn: Boolean = false,
+    onClick: () -> Unit,
+    valueContent: (@Composable () -> Unit)? = null
+) {
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = if (selected) SolarTheme.colors.primaryContainer else SolarTheme.colors.cardBackground,
@@ -623,14 +652,20 @@ private fun Scorecard(metric: ReportMetric, value: String, change: Double?, sele
         Column(Modifier.padding(12.dp)) {
             Text(metric.label, fontSize = 12.sp, color = SolarTheme.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Medium,
-                color = if (warn) CoralCrimson else SolarTheme.colors.textPrimary, maxLines = 1)
+            if (valueContent != null) {
+                valueContent()
+            } else {
+                Text(value, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                    color = if (warn) CoralCrimson else SolarTheme.colors.textPrimary, maxLines = 1)
+            }
             Spacer(Modifier.height(2.dp))
             if (change != null) {
                 val up = change >= 0
-                Text(
-                    "${if (up) "▲" else "▼"} ${formatOne(abs(change))}%",
-                    fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                AnimatedNumberText(
+                    targetValue = abs(change),
+                    formatter = { "${if (up) "▲" else "▼"} ${formatOne(it)}%" },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                     color = if (up) BotanicalGreen else CoralCrimson
                 )
             } else {

@@ -145,10 +145,12 @@ fun App(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Flush batched analytics when the app goes to background so queued events aren't lost.
+    // Flush batched analytics when the app pauses or goes to background so queued events aren't lost.
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) repository.tracker.flush()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                repository.tracker.flush()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

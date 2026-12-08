@@ -1,6 +1,10 @@
 package com.lavish.admob.analytics
 
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -190,5 +194,100 @@ class MixpanelTrackerTest {
 
         assertTrue(trackerNoToken.isSupportedOnPlatform)
         assertFalse(trackerNoToken.isEnabled, "Tracker with blank token should not be enabled")
+    }
+
+    @Test
+    fun testTrackThenFlushDeliversEventsInOrderAndClearsPersistence() = runBlocking {
+        val settings = MapSettings()
+        val sentBatches = mutableListOf<List<JsonObject>>()
+        val tracker = MixpanelTracker(
+            token = "test_token_123",
+            settings = settings,
+            isPlatformEnabled = true,
+            trackBatchSender = { batch ->
+                sentBatches.add(batch)
+                true
+            }
+        )
+
+        tracker.track("Navigation: Screen Viewed", mapOf("screen_name" to "Today Dashboard"))
+        tracker.track("Dashboard: Time Range Changed", mapOf("new_range" to "DAYS_7"))
+        tracker.flush()
+
+        // Wait briefly for the background consumer coroutine to process the channel
+        repeat(50) {
+            if (sentBatches.sumOf { it.size } >= 2) return@repeat
+            delay(20)
+        }
+
+        val eventNames = sentBatches.flatten().map { it["event"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Navigation: Screen Viewed", "Dashboard: Time Range Changed"), eventNames)
+        assertEquals(null, settings.getStringOrNull("solarad_mixpanel_pending_events"))
+    }
+
+    @Test
+    fun testFailedFlushPersistsEventsAndRestoresOnNextLaunch() = runBlocking {
+        val settings = MapSettings()
+        val firstTracker = MixpanelTracker(
+            token = "test_token_123",
+            settings = settings,
+            isPlatformEnabled = true,
+            trackBatchSender = { false } // Simulate offline / app killed before upload
+        )
+
+        firstTracker.track("Navigation: Screen Viewed", mapOf("screen_name" to "Today Dashboard"))
+        firstTracker.flush()
+
+        repeat(50) {
+            if (settings.getStringOrNull("solarad_mixpanel_pending_events") != null) return@repeat
+            delay(20)
+        }
+        assertTrue(
+            settings.getStringOrNull("solarad_mixpanel_pending_events")?.contains("Navigation: Screen Viewed") == true,
+            "Unsent event should remain persisted in settings after failed flush"
+        )
+
+        // Simulate next app launch with network restored: MixpanelTracker should auto-restore & flush
+        val restoredBatches = mutableListOf<List<JsonObject>>()
+        MixpanelTracker(
+            token = "test_token_123",
+            settings = settings,
+            isPlatformEnabled = true,
+            trackBatchSender = { batch ->
+                restoredBatches.add(batch)
+                true
+            }
+        )
+
+        repeat(50) {
+            if (restoredBatches.isNotEmpty()) return@repeat
+            delay(20)
+        }
+
+        val restoredNames = restoredBatches.flatten().map { it["event"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Navigation: Screen Viewed"), restoredNames)
+        assertEquals(null, settings.getStringOrNull("solarad_mixpanel_pending_events"))
+    }
+
+    @Test
+    fun testFlushAndWaitCompletesAfterUploadingEvents() = runBlocking {
+        val settings = MapSettings()
+        val sentBatches = mutableListOf<List<JsonObject>>()
+        val tracker = MixpanelTracker(
+            token = "test_token_123",
+            settings = settings,
+            isPlatformEnabled = true,
+            trackBatchSender = { batch ->
+                delay(50)
+                sentBatches.add(batch)
+                true
+            }
+        )
+
+        tracker.track("Revenue: Today Earnings Synced", mapOf("today_revenue" to 12.34))
+        tracker.flushAndWait()
+
+        val eventNames = sentBatches.flatten().map { it["event"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Revenue: Today Earnings Synced"), eventNames)
     }
 }

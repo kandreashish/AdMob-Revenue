@@ -1000,18 +1000,21 @@ class AdMobRepository(
         } else {
             val ex = realResult.exceptionOrNull()
             val err = ex?.message ?: "AdMob API request failed"
-            tracker.trackLoginFailed(
-                method = if (token.startsWith("ya29")) "Google OAuth" else "API Token",
-                errorMessage = err
-            )
 
-            // If token expired, try refreshing silently via tokenRefresher
+            // If token expired, try refreshing silently via tokenRefresher before reporting failure
             if (allowAuthRetry && isAuthExpiredError(err) && tokenRefresher != null) {
                 val freshToken = refreshTokenOnce(token)
                 if (!freshToken.isNullOrBlank() && freshToken != token) {
                     // Exactly one retry; a second 401 falls through to the error path below
                     return fetchAndApplyLocked(freshToken, fallbackName, fallbackEmail, fallbackAvatarUrl, isLogin, allowAuthRetry = false, source = source)
                 }
+            }
+
+            if (isLogin) {
+                tracker.trackLoginFailed(
+                    method = if (token.startsWith("ya29")) "Google OAuth" else "API Token",
+                    errorMessage = err
+                )
             }
 
             if (hasOfflineCache && isNetworkFailure(ex)) {
@@ -1089,7 +1092,9 @@ class AdMobRepository(
             return false
         }
         return try {
-            fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl, source = source)
+            val ok = fetchAndApplyRealData(token, _session.value.userName, _session.value.email, _session.value.avatarUrl, source = source)
+            runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000L) { tracker.flushAndWait() } }
+            ok
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

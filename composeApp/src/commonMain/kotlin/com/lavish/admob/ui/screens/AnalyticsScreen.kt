@@ -58,6 +58,7 @@ import com.lavish.admob.theme.OceanAzureLight
 import com.lavish.admob.theme.PureWhite
 import com.lavish.admob.theme.SolarAmber
 import com.lavish.admob.theme.SolarTheme
+import com.lavish.admob.ui.components.AnimatedNumberText
 import com.lavish.admob.ui.components.MetricTwinCard
 import com.lavish.admob.ui.components.RevenueCurveChart
 import com.lavish.admob.ui.components.SolarHeader
@@ -134,8 +135,9 @@ fun AnalyticsScreen(
                                 letterSpacing = 1.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "$${formatAmount(analytics.totalRevenue)}",
+                            AnimatedNumberText(
+                                targetValue = analytics.totalRevenue,
+                                formatter = { "$${formatAmount(it)}" },
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SolarTheme.colors.textPrimary,
@@ -161,8 +163,12 @@ fun AnalyticsScreen(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "${if (isPositive) "+" else ""}${analytics.deltaPercent}%",
+                                AnimatedNumberText(
+                                    targetValue = analytics.deltaPercent,
+                                    formatter = { v ->
+                                        val rounded = (v * 10.0).roundToLong() / 10.0
+                                        "${if (isPositive) "+" else ""}$rounded%"
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPositive) BotanicalGreen else CoralCrimson
@@ -223,8 +229,9 @@ fun AnalyticsScreen(
                                     (analytics.totalRevenue / analytics.trendPoints.size * 100.0).roundToLong() / 100.0
                                 } else 0.0
                             }
-                            Text(
-                                text = "$${formatAmount(avg)}/d",
+                            AnimatedNumberText(
+                                targetValue = avg,
+                                formatter = { "$${formatAmount(it)}/d" },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SolarTheme.colors.textPrimary,
@@ -262,6 +269,17 @@ fun AnalyticsScreen(
                 MetricTwinCard(
                     label = "Avg eCPM",
                     value = "$${formatAmount(analytics.avgEcpm)}",
+                    valueContent = {
+                        AnimatedNumberText(
+                            targetValue = analytics.avgEcpm,
+                            formatter = { "$${formatAmount(it)}" },
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolarTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     subBadge = if (analytics.avgEcpm > 0) "Actual yield" else "No impressions",
                     isPositive = analytics.avgEcpm > 0,
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
@@ -271,6 +289,17 @@ fun AnalyticsScreen(
                 MetricTwinCard(
                     label = "Total Impressions",
                     value = formatCompactNumber(analytics.totalImpressions),
+                    valueContent = {
+                        AnimatedNumberText(
+                            targetValue = analytics.totalImpressions,
+                            formatter = { formatCompactNumber(it) },
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolarTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     subBadge = if (analytics.totalImpressions > 0) "Live ad views" else "0 views",
                     isPositive = analytics.totalImpressions > 0,
                     icon = Icons.Default.Public,

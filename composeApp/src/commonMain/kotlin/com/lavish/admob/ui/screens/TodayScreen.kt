@@ -1,6 +1,5 @@
 package com.lavish.admob.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,9 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import com.lavish.admob.platform.PlatformSlots
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import com.lavish.admob.ui.components.AnimatedNumberText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -164,8 +161,11 @@ fun TodayScreen(
     // --- Increase tracking: compare each refresh against the previous values for this range ---
     var baseline by remember(selectedRange) { mutableStateOf<AccountSummary?>(null) }
     var previous by remember(selectedRange) { mutableStateOf<AccountSummary?>(null) }
+    var baselineApps by remember(selectedRange) { mutableStateOf<Map<String, Double>?>(null) }
+    var previousApps by remember(selectedRange) { mutableStateOf<Map<String, Double>?>(null) }
     var infoMetric by remember { mutableStateOf<HomeMetric?>(null) }
     val latestSummary by rememberUpdatedState(summary)
+    val latestApps by rememberUpdatedState(apps)
     var lastSyncedAt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(summary, isRefreshing) {
         if (!isRefreshing) lastSyncedAt = currentTimeLabel()
@@ -175,16 +175,20 @@ fun TodayScreen(
         if (!isRefreshing && baseline == null) {
             delay(1000)
             baseline = latestSummary
+            baselineApps = latestApps.associate { it.id to it.todayRevenue }
         }
     }
-    LaunchedEffect(summary, isRefreshing) {
+    LaunchedEffect(summary, apps, isRefreshing) {
         val b = baseline ?: return@LaunchedEffect
         if (!isRefreshing && summary != b) {
             previous = b
             baseline = summary
+            previousApps = baselineApps
+            baselineApps = apps.associate { it.id to it.todayRevenue }
         }
     }
     val prev = previous
+    val prevApps = previousApps
 
     infoMetric?.let { metric ->
         MetricInfoDialog(
@@ -259,223 +263,227 @@ fun TodayScreen(
 
         // Dark Grey Hero Earnings Card (#5F6368 -> #4A4E52)
         item {
-            AnimatedContent(
-                targetState = summary,
-                transitionSpec = { fadeIn() togetherWith fadeOut() }
-            ) { targetSummary ->
-                val heroBrush = remember {
-                    Brush.verticalGradient(
-                        colors = listOf(AdMobHeroGrey, AdMobHeroGreyBottom)
-                    )
-                }
-                Surface(
+            val targetSummary = summary
+            val heroBrush = remember {
+                Brush.verticalGradient(
+                    colors = listOf(AdMobHeroGrey, AdMobHeroGreyBottom)
+                )
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+                shape = RoundedCornerShape(12.dp),
+                color = Color.Transparent
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Transparent
+                        .background(heroBrush)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(heroBrush)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFDD663),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = when (selectedRange) {
+                                        TimeRange.TODAY -> "Today's Earnings"
+                                        TimeRange.YESTERDAY -> "Yesterday's Final"
+                                        TimeRange.LAST_7_DAYS -> "Last 7 Days Revenue"
+                                        TimeRange.THIS_MONTH -> "This Month Revenue"
+                                        TimeRange.DAYS_30 -> "Last 30 Days Revenue"
+                                        TimeRange.CUSTOM -> "Custom Range Revenue"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val isPositive = targetSummary.deltaAmount >= 0.0
+                                val deltaBadgeBg = if (isPositive) BotanicalGreenLight else CoralCrimsonLight
+                                val deltaBadgeText = if (isPositive) BotanicalGreenDark else Color(0xFFC5221F)
+
+                                Surface(
+                                    color = deltaBadgeBg,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                            contentDescription = null,
+                                            tint = deltaBadgeText,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        AnimatedNumberText(
+                                            targetValue = abs(targetSummary.deltaAmount),
+                                            formatter = { "${if (isPositive) "+" else "-"}${targetSummary.currencySymbol}${formatAmount(it)} vs prev" },
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = deltaBadgeText,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                if (onOpenFullScreen != null) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onOpenFullScreen() }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.OpenInFull,
+                                                contentDescription = "Full Screen Landscape Mode",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedNumberText(
+                                targetValue = targetSummary.todayRevenue,
+                                formatter = { "${targetSummary.currencySymbol}${formatAmount(it)}" },
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                letterSpacing = (-0.03).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            HomeMetric.REVENUE.increaseText(prev, targetSummary)?.let {
+                                IncreaseChip(text = it, color = Color(0xFF81C995), modifier = Modifier.padding(start = 6.dp))
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Earnings details",
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { infoMetric = HomeMetric.REVENUE }
+                                    .padding(3.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Daily Goal Progress Bar
+                        Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.WbSunny,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFDD663),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = when (selectedRange) {
-                                            TimeRange.TODAY -> "Today's Earnings"
-                                            TimeRange.YESTERDAY -> "Yesterday's Final"
-                                            TimeRange.LAST_7_DAYS -> "Last 7 Days Revenue"
-                                            TimeRange.THIS_MONTH -> "This Month Revenue"
-                                            TimeRange.DAYS_30 -> "Last 30 Days Revenue"
-                                            TimeRange.CUSTOM -> "Custom Range Revenue"
-                                        },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val isPositive = targetSummary.deltaAmount >= 0.0
-                                    val deltaBadgeBg = if (isPositive) BotanicalGreenLight else CoralCrimsonLight
-                                    val deltaBadgeText = if (isPositive) BotanicalGreenDark else Color(0xFFC5221F)
-
-                                    Surface(
-                                        color = deltaBadgeBg,
-                                        shape = RoundedCornerShape(999.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                                contentDescription = null,
-                                                tint = deltaBadgeText,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = "${if (isPositive) "+" else "-"}${targetSummary.currencySymbol}${formatAmount(abs(targetSummary.deltaAmount))} vs prev",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = deltaBadgeText,
-                                                maxLines = 1
-                                            )
+                                val isGoalAchieved = targetSummary.dailyGoalProgress >= 1f
+                                AnimatedNumberText(
+                                    targetValue = (targetSummary.dailyGoalProgress * 100).toInt(),
+                                    formatter = { pct ->
+                                        if (isGoalAchieved) {
+                                            "$pct% of daily goal reached!"
+                                        } else {
+                                            "$pct% of daily goal"
                                         }
-                                    }
-
-                                    if (onOpenFullScreen != null) {
-                                        Surface(
-                                            color = Color.White.copy(alpha = 0.14f),
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onOpenFullScreen() }
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.OpenInFull,
-                                                    contentDescription = "Full Screen Landscape Mode",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "${targetSummary.currencySymbol}${formatAmount(targetSummary.todayRevenue)}",
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    letterSpacing = (-0.03).sp,
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isGoalAchieved) Color(0xFF81C995) else Color.White.copy(alpha = 0.85f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                HomeMetric.REVENUE.increaseText(prev, targetSummary)?.let {
-                                    IncreaseChip(text = it, color = Color(0xFF81C995), modifier = Modifier.padding(start = 6.dp))
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = "Earnings details",
-                                    tint = Color.White.copy(alpha = 0.72f),
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .clickable { infoMetric = HomeMetric.REVENUE }
-                                        .padding(3.dp)
-                                )
-                            }
+                                Spacer(modifier = Modifier.width(6.dp))
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // Daily Goal Progress Bar
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (targetSummary.isCustomGoal) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
+                                    ),
+                                    modifier = Modifier.clickable(enabled = onSetDailyGoal != null) {
+                                        showSetGoalDialog = true
+                                    }
                                 ) {
-                                    val isGoalAchieved = targetSummary.dailyGoalProgress >= 1f
-                                    Text(
-                                        text = if (isGoalAchieved) {
-                                            "${(targetSummary.dailyGoalProgress * 100).toInt()}% of daily goal reached!"
-                                        } else {
-                                            "${(targetSummary.dailyGoalProgress * 100).toInt()}% of daily goal"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (isGoalAchieved) Color(0xFF81C995) else Color.White.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-
-                                    val formattedGoal = if (targetSummary.periodGoal % 1.0 == 0.0) {
-                                        targetSummary.periodGoal.toInt().toString()
-                                    } else {
-                                        formatAmount(targetSummary.periodGoal)
-                                    }
-                                    Surface(
-                                        color = Color.White.copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(999.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (targetSummary.isCustomGoal) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
-                                        ),
-                                        modifier = Modifier.clickable(enabled = onSetDailyGoal != null) {
-                                            showSetGoalDialog = true
-                                        }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "Goal: ${targetSummary.currencySymbol}$formattedGoal",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color.White,
-                                                maxLines = 1
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = "Edit Goal",
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(10.dp)
-                                            )
-                                        }
+                                        AnimatedNumberText(
+                                            targetValue = targetSummary.periodGoal,
+                                            formatter = { g ->
+                                                val formattedGoal = if (g % 1.0 == 0.0) {
+                                                    g.toInt().toString()
+                                                } else {
+                                                    formatAmount(g)
+                                                }
+                                                "Goal: ${targetSummary.currencySymbol}$formattedGoal"
+                                            },
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit Goal",
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(10.dp)
+                                        )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                val p = targetSummary.dailyGoalProgress
-                                val progressColor = if (p >= 1f) Color(0xFF81C995) else AdMobProgressBlue
-                                AnimatedGradientProgressBar(
-                                    progress = p.coerceIn(0f, 1f),
-                                    baseColor = progressColor,
-                                    trackColor = Color.White.copy(alpha = 0.20f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val p = targetSummary.dailyGoalProgress
+                            val progressColor = if (p >= 1f) Color(0xFF81C995) else AdMobProgressBlue
+                            AnimatedGradientProgressBar(
+                                progress = p.coerceIn(0f, 1f),
+                                baseColor = progressColor,
+                                trackColor = Color.White.copy(alpha = 0.20f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 }
@@ -494,6 +502,17 @@ fun TodayScreen(
                 ElevatedKpiCard(
                     label = "Avg eCPM",
                     value = "${summary.currencySymbol}${formatAmount(summary.ecpm)}",
+                    valueContent = {
+                        AnimatedNumberText(
+                            targetValue = summary.ecpm,
+                            formatter = { "${summary.currencySymbol}${formatAmount(it)}" },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolarTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     badgeText = if (summary.ecpm > 0) "↗ Live yield" else "No imps",
                     badgeBg = if (summary.ecpm > 0) SolarTheme.colors.successContainer else SolarTheme.colors.surfaceVariant,
                     badgeColor = if (summary.ecpm > 0) SolarTheme.colors.onSuccessContainer else SolarTheme.colors.textSecondary,
@@ -505,6 +524,17 @@ fun TodayScreen(
                 ElevatedKpiCard(
                     label = "Impressions",
                     value = formatCompactNumber(summary.impressions),
+                    valueContent = {
+                        AnimatedNumberText(
+                            targetValue = summary.impressions,
+                            formatter = { formatCompactNumber(it) },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolarTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     badgeText = if (summary.impressions > 0) "${summary.fillRate}% fill" else "0% fill",
                     badgeBg = if (summary.impressions > 0) SolarTheme.colors.primaryContainer else SolarTheme.colors.surfaceVariant,
                     badgeColor = if (summary.impressions > 0) {
@@ -520,6 +550,20 @@ fun TodayScreen(
                 ElevatedKpiCard(
                     label = "CTR",
                     value = "${summary.ctr}%",
+                    valueContent = {
+                        AnimatedNumberText(
+                            targetValue = summary.ctr,
+                            formatter = { v ->
+                                val rounded = (v * 100.0).toInt() / 100.0
+                                "$rounded%"
+                            },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolarTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     badgeText = "${formatCompactNumber(summary.clicks)} clicks",
                     badgeBg = SolarTheme.colors.surfaceVariant,
                     badgeColor = SolarTheme.colors.textSecondary,
@@ -648,27 +692,56 @@ fun TodayScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
 
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "${summary.currencySymbol}${formatAmount(app.todayRevenue)}",
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SolarTheme.colors.textPrimary
-                                        )
-                                        Spacer(modifier = Modifier.height(1.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = if (isAppPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                                contentDescription = null,
-                                                tint = deltaColor,
-                                                modifier = Modifier.size(12.dp)
+                                            val appIncreaseText = remember(prevApps, app.id, app.todayRevenue, summary.currencySymbol) {
+                                                val prevRev = prevApps?.get(app.id)
+                                                if (prevRev != null && app.todayRevenue - prevRev >= 0.005) {
+                                                    "+${summary.currencySymbol}${formatAmount(app.todayRevenue - prevRev)}"
+                                                } else {
+                                                    null
+                                                }
+                                            }
+                                            appIncreaseText?.let {
+                                                IncreaseChip(
+                                                    text = it,
+                                                    color = BotanicalGreen,
+                                                    modifier = Modifier.padding(end = 5.dp)
+                                                )
+                                            }
+                                            AnimatedNumberText(
+                                                targetValue = app.todayRevenue,
+                                                formatter = { "${summary.currencySymbol}${formatAmount(it)}" },
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = SolarTheme.colors.textPrimary
                                             )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = "${if (isAppPositive) "+" else "-"}${summary.currencySymbol}${formatAmount(abs(app.deltaVsYesterday))}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = deltaColor
-                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        val deltaBadgeBg = if (isAppPositive) BotanicalGreenLight else CoralCrimsonLight
+                                        val deltaBadgeText = if (isAppPositive) BotanicalGreenDark else Color(0xFFC5221F)
+                                        Surface(
+                                            color = deltaBadgeBg,
+                                            shape = RoundedCornerShape(999.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isAppPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                                    contentDescription = null,
+                                                    tint = deltaBadgeText,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                AnimatedNumberText(
+                                                    targetValue = abs(app.deltaVsYesterday),
+                                                    formatter = { "${if (isAppPositive) "+" else "-"}${summary.currencySymbol}${formatAmount(it)}" },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = deltaBadgeText
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1114,7 +1187,8 @@ private fun ElevatedKpiCard(
     increaseText: String?,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    valueContent: (@Composable () -> Unit)? = null
 ) {
     Surface(
         modifier = modifier
@@ -1149,14 +1223,18 @@ private fun ElevatedKpiCard(
             }
             Spacer(modifier = Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = value,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SolarTheme.colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (valueContent != null) {
+                    valueContent()
+                } else {
+                    Text(
+                        text = value,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SolarTheme.colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 increaseText?.let {
                     IncreaseChip(
                         text = it,

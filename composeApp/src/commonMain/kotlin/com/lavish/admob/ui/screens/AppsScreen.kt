@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import com.lavish.admob.model.AppMonetization
 import com.lavish.admob.model.PlatformFilter
+import com.lavish.admob.ui.components.AnimatedNumberText
 import com.lavish.admob.ui.components.AppIcon
 import com.lavish.admob.theme.BorderMedium
 import com.lavish.admob.theme.BorderSubtle
@@ -389,8 +390,9 @@ fun AppsScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = SolarTheme.colors.textSecondary
                                 )
-                                Text(
-                                    text = "$${formatAmount(app.todayRevenue)}",
+                                AnimatedNumberText(
+                                    targetValue = app.todayRevenue,
+                                    formatter = { "$${formatAmount(it)}" },
                                     fontSize = 19.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = SolarTheme.colors.textPrimary,
@@ -414,8 +416,9 @@ fun AppsScreen(
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "${if (isAppPositive) "+" else "-"}$${formatAmount(abs(app.deltaVsYesterday))} vs y'day",
+                                    AnimatedNumberText(
+                                        targetValue = abs(app.deltaVsYesterday),
+                                        formatter = { "${if (isAppPositive) "+" else "-"}$${formatAmount(it)} vs y'day" },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isAppPositive) BotanicalGreen else CoralCrimson,
@@ -449,8 +452,9 @@ fun AppsScreen(
                                     horizontalAlignment = Alignment.Start
                                 ) {
                                     Text("Impressions", fontSize = 10.sp, color = SolarTheme.colors.textSecondary, maxLines = 1)
-                                    Text(
-                                        text = formatCompactNumber(app.totalImpressions),
+                                    AnimatedNumberText(
+                                        targetValue = app.totalImpressions,
+                                        formatter = { formatCompactNumber(it) },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = SolarTheme.colors.textPrimary,
@@ -463,8 +467,9 @@ fun AppsScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text("Fill Rate", fontSize = 10.sp, color = SolarTheme.colors.textSecondary, maxLines = 1)
-                                    Text(
-                                        text = "${app.fillRate}%",
+                                    AnimatedNumberText(
+                                        targetValue = app.fillRate,
+                                        formatter = { "$it%" },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = BotanicalGreen,
@@ -477,8 +482,9 @@ fun AppsScreen(
                                     horizontalAlignment = Alignment.End
                                 ) {
                                     Text("Avg eCPM", fontSize = 10.sp, color = SolarTheme.colors.textSecondary, maxLines = 1)
-                                    Text(
-                                        text = "$${formatAmount(app.avgEcpm)}",
+                                    AnimatedNumberText(
+                                        targetValue = app.avgEcpm,
+                                        formatter = { "$${formatAmount(it)}" },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = OceanAzure,

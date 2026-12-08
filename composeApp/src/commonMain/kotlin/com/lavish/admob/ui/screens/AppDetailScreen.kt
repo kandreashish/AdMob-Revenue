@@ -76,6 +76,7 @@ import com.lavish.admob.data.AdMobApiClient
 import com.lavish.admob.data.AdMobReportRow
 import com.lavish.admob.model.AppMonetization
 import com.lavish.admob.model.TimeRange
+import com.lavish.admob.ui.components.AnimatedNumberText
 import com.lavish.admob.ui.components.AppIcon
 import com.lavish.admob.theme.BotanicalGreen
 import com.lavish.admob.theme.EspressoSlate
@@ -293,8 +294,11 @@ fun AppDetailScreen(
     ) {
         value = withContext(Dispatchers.Default) {
             val appAllRows = reportRows.filter { row ->
-                (row.appId.isNotBlank() && row.appId == app.id) ||
-                (row.appName.isNotBlank() && row.appName.equals(app.name, ignoreCase = true))
+                if (row.appId.isNotBlank()) {
+                    row.appId == app.id
+                } else {
+                    row.appName.isNotBlank() && row.appName.equals(app.name, ignoreCase = true)
+                }
             }
             when (selectedHorizon) {
                 DetailTimeHorizon.TODAY -> appAllRows.filter { it.date == todayStr }
@@ -668,8 +672,9 @@ fun AppDetailScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = "$currencySymbol${formatAmount(totalRevenue)}",
+                    AnimatedNumberText(
+                        targetValue = totalRevenue,
+                        formatter = { "$currencySymbol${formatAmount(it)}" },
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Black,
                         color = SolarTheme.colors.textPrimary,
@@ -684,8 +689,9 @@ fun AppDetailScreen(
                     ) {
                         Column {
                             Text("eCPM", fontSize = 11.sp, color = SolarTheme.colors.textSecondary)
-                            Text(
-                                text = "$currencySymbol${formatAmount(avgEcpm)}",
+                            AnimatedNumberText(
+                                targetValue = avgEcpm,
+                                formatter = { "$currencySymbol${formatAmount(it)}" },
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = OceanAzure
@@ -693,8 +699,9 @@ fun AppDetailScreen(
                         }
                         Column {
                             Text("Impressions", fontSize = 11.sp, color = SolarTheme.colors.textSecondary)
-                            Text(
-                                text = formatCompactNumber(totalImpressions),
+                            AnimatedNumberText(
+                                targetValue = totalImpressions,
+                                formatter = { formatCompactNumber(it) },
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SolarTheme.colors.textPrimary
@@ -702,8 +709,9 @@ fun AppDetailScreen(
                         }
                         Column {
                             Text("Clicks", fontSize = 11.sp, color = SolarTheme.colors.textSecondary)
-                            Text(
-                                text = formatCompactNumber(totalClicks),
+                            AnimatedNumberText(
+                                targetValue = totalClicks,
+                                formatter = { formatCompactNumber(it) },
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SolarTheme.colors.textPrimary
@@ -711,8 +719,9 @@ fun AppDetailScreen(
                         }
                         Column {
                             Text("CTR", fontSize = 11.sp, color = SolarTheme.colors.textSecondary)
-                            Text(
-                                text = "${formatAmount(ctr)}%",
+                            AnimatedNumberText(
+                                targetValue = ctr,
+                                formatter = { "${formatAmount(it)}%" },
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = BotanicalGreen
