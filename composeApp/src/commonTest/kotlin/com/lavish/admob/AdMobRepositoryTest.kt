@@ -884,4 +884,161 @@ class AdMobRepositoryTest {
         assertEquals(false, repo.isRefreshing.value)
         assertTrue(repo.hiddenAppIds.value.isEmpty())
     }
+
+    @Test
+    fun testIncreaseTrackingSurvivesRestartSplashAndDismissal() {
+        val settings = MapSettings()
+        val today = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val todayKey = AdMobApiClient.formatDateKey(today)
+
+        settings.putBoolean("solarad_is_logged_in", true)
+        settings.putString("solarad_user_name", "Restart User")
+        settings.putString("solarad_publisher_id", "pub-restart")
+
+        fun rowsFor(rev1: Double, rev2: Double) = listOf(
+            AdMobReportRow(todayKey, "app1", "App One", "Banner", "US", rev1, 1000, 20),
+            AdMobReportRow(todayKey, "app2", "App Two", "Banner", "US", rev2, 800, 15)
+        )
+
+        // Session 1: initial load establishes baseline ($10.00) and foreground UI acknowledges it
+        val repo1 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        repo1.applyReportRowsForTest(rowsFor(6.0, 4.0))
+        assertEquals(10.0, repo1.accountSummary.value.todayRevenue, 0.001)
+        assertFalse(repo1.metricIncrease.value.shouldShowChips)
+        repo1.markIncreaseBaselineSeen(TimeRange.TODAY, repo1.accountSummary.value, repo1.allApps.value)
+
+        // Session 2: cold restart; fetch completes BEFORE UI calls markIncreaseBaselineSeen (behind splash)
+        val repo2 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        repo2.applyReportRowsForTest(rowsFor(8.0, 4.5))
+        val inc2 = repo2.metricIncrease.value
+        assertTrue(inc2.shouldShowChips)
+        assertEquals(10.0, inc2.previousSummary?.todayRevenue ?: -1.0, 0.001)
+        assertEquals(6.0, inc2.previousAppRevenues["app1"] ?: -1.0, 0.001)
+        assertEquals(4.0, inc2.previousAppRevenues["app2"] ?: -1.0, 0.001)
+
+        // UI acknowledges display (chip stays visible until dismiss timer finishes)
+        repo2.markIncreaseBaselineSeen(TimeRange.TODAY, repo2.accountSummary.value, repo2.allApps.value)
+        assertTrue(repo2.metricIncrease.value.shouldShowChips)
+        repo2.dismissIncreaseChips(TimeRange.TODAY, inc2.revision)
+        assertFalse(repo2.metricIncrease.value.shouldShowChips)
+        assertEquals(10.0, repo2.metricIncrease.value.previousSummary?.todayRevenue ?: -1.0, 0.001)
+
+        // Session 3: restarting with unchanged revenue ($12.50) does NOT re-show chip
+        val repo3 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        repo3.applyReportRowsForTest(rowsFor(8.0, 4.5))
+        assertFalse(repo3.metricIncrease.value.shouldShowChips)
+        assertNull(repo3.metricIncrease.value.previousSummary)
+    }
+
+    @Test
+    fun testIncreaseTrackingAccumulatesAcrossBackgroundSyncsBeforeUiOpens() {
+        val settings = MapSettings()
+        val today = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val todayKey = AdMobApiClient.formatDateKey(today)
+
+        settings.putBoolean("solarad_is_logged_in", true)
+        settings.putString("solarad_user_name", "Bg User")
+        settings.putString("solarad_publisher_id", "pub-bg")
+
+        fun rowsFor(rev: Double) = listOf(
+            AdMobReportRow(todayKey, "app1", "App One", "Banner", "US", rev, 1000, 20)
+        )
+
+        // User sees $10.00 in foreground
+        val fg1 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        fg1.applyReportRowsForTest(rowsFor(10.0))
+        fg1.markIncreaseBaselineSeen(TimeRange.TODAY, fg1.accountSummary.value, fg1.allApps.value)
+
+        // Background worker syncs $11.20 then $12.00 without foreground UI mounting
+        val bg = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        bg.applyReportRowsForTest(rowsFor(11.20))
+        bg.applyReportRowsForTest(rowsFor(12.00))
+
+        // User restarts app: init immediately reflects +$2.00, and startup fetch to $12.50 accumulates to +$2.50
+        val fg2 = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        assertTrue(fg2.metricIncrease.value.shouldShowChips)
+        assertEquals(10.0, fg2.metricIncrease.value.previousSummary?.todayRevenue ?: -1.0, 0.001)
+
+        fg2.applyReportRowsForTest(rowsFor(12.50))
+        assertTrue(fg2.metricIncrease.value.shouldShowChips)
+        assertEquals(10.0, fg2.metricIncrease.value.previousSummary?.todayRevenue ?: -1.0, 0.001)
+        assertEquals(12.5, fg2.accountSummary.value.todayRevenue, 0.001)
+    }
+
+    @Test
+    fun testIncreaseTrackingHandlesDateRolloverRangeSwitchesGoalEditsAndSameDeltaBumps() {
+        val settings = MapSettings()
+        val today = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val yesterday = today.minus(1, DateTimeUnit.DAY)
+        val todayKey = AdMobApiClient.formatDateKey(today)
+        val yestKey = AdMobApiClient.formatDateKey(yesterday)
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        settings.putBoolean("solarad_is_logged_in", true)
+        settings.putString("solarad_user_name", "Range User")
+        settings.putString("solarad_publisher_id", "pub-range")
+        // Stale yesterday last-seen must not compare against today's revenue
+        settings.putString("solarad_last_seen_today_date", yesterday.toString())
+        settings.putString(
+            "solarad_last_seen_today_summary",
+            json.encodeToString(
+                AccountSummary(
+                    todayRevenue = 1.0,
+                    yesterdayRevenue = 0.0,
+                    deltaAmount = 1.0,
+                    deltaPercentage = 0.0,
+                    dailyGoal = 100.0,
+                    dailyGoalProgress = 0.01f,
+                    ecpm = 2.0,
+                    impressions = 500,
+                    fillRate = 100.0,
+                    lastSyncTime = "Yesterday"
+                )
+            )
+        )
+
+        val repo = AdMobRepository(settings = settings, cacheFiles = null, scope = CoroutineScope(Dispatchers.Unconfined))
+        val initialRows = listOf(
+            AdMobReportRow(todayKey, "app1", "App One", "Banner", "US", 5.0, 1000, 20),
+            AdMobReportRow(yestKey, "app1", "App One", "Banner", "US", 1.0, 500, 10)
+        )
+        repo.applyReportRowsForTest(initialRows)
+        assertFalse(repo.metricIncrease.value.shouldShowChips)
+        repo.markIncreaseBaselineSeen(TimeRange.TODAY, repo.accountSummary.value, repo.allApps.value)
+
+        // Switching ranges must not fabricate an uptick
+        repo.setTimeRange(TimeRange.LAST_7_DAYS)
+        assertFalse(repo.metricIncrease.value.shouldShowChips)
+        repo.setTimeRange(TimeRange.TODAY)
+        assertFalse(repo.metricIncrease.value.shouldShowChips)
+
+        // Increase #1: +$1.00
+        repo.applyReportRowsForTest(
+            listOf(
+                AdMobReportRow(todayKey, "app1", "App One", "Banner", "US", 6.0, 1200, 24),
+                AdMobReportRow(yestKey, "app1", "App One", "Banner", "US", 1.0, 500, 10)
+            )
+        )
+        val rev1 = repo.metricIncrease.value.revision
+        assertTrue(repo.metricIncrease.value.shouldShowChips)
+        repo.markIncreaseBaselineSeen(TimeRange.TODAY, repo.accountSummary.value, repo.allApps.value)
+
+        // Editing daily goal must not wipe out active increase chip
+        repo.setCustomDailyGoal(250.0)
+        assertTrue(repo.metricIncrease.value.shouldShowChips)
+        assertEquals(5.0, repo.metricIncrease.value.previousSummary?.todayRevenue ?: -1.0, 0.001)
+
+        // Dismiss #1, then trigger identical +$1.00 increase -> revision advances so chip re-triggers
+        repo.dismissIncreaseChips(TimeRange.TODAY, rev1)
+        assertFalse(repo.metricIncrease.value.shouldShowChips)
+        repo.applyReportRowsForTest(
+            listOf(
+                AdMobReportRow(todayKey, "app1", "App One", "Banner", "US", 7.0, 1400, 28),
+                AdMobReportRow(yestKey, "app1", "App One", "Banner", "US", 1.0, 500, 10)
+            )
+        )
+        assertTrue(repo.metricIncrease.value.revision > rev1)
+        assertTrue(repo.metricIncrease.value.shouldShowChips)
+        assertEquals(6.0, repo.metricIncrease.value.previousSummary?.todayRevenue ?: -1.0, 0.001)
+    }
 }

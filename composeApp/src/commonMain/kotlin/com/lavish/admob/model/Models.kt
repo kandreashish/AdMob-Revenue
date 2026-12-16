@@ -104,6 +104,21 @@ data class AccountSummary(
     val isCustomGoal: Boolean = false
 )
 
+/**
+ * Repository-owned snapshot of the most recent metric increase for a [TimeRange],
+ * surviving SplashScreen, slow/fast startup refreshes, tab switches, and app restarts.
+ */
+data class MetricIncreaseSnapshot(
+    val range: TimeRange = TimeRange.TODAY,
+    val previousSummary: AccountSummary? = null,
+    val previousAppRevenues: Map<String, Double> = emptyMap(),
+    val revision: Long = 0L,
+    val dismissedRevision: Long = 0L
+) {
+    val shouldShowChips: Boolean
+        get() = previousSummary != null && revision > 0L && revision > dismissedRevision
+}
+
 @Serializable
 data class RevenuePoint(
     val dayLabel: String,

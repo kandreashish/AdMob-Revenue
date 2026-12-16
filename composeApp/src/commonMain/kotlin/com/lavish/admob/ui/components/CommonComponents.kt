@@ -53,6 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -465,36 +468,43 @@ fun MetricTwinCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
-                if (increaseText != null) {
-                    IncreaseChip(text = increaseText, color = IncreaseGreen, modifier = Modifier.padding(start = 4.dp))
-                }
             }
 
             Spacer(modifier = Modifier.height(3.dp))
 
-            Surface(
-                color = if (isPositive) SolarTheme.colors.secondaryContainer else SolarTheme.colors.surfaceVariant,
-                shape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                if (increaseText != null) {
+                    IncreaseChip(text = increaseText, color = IncreaseGreen, compact = true)
+                }
+                Surface(
+                    color = if (isPositive) SolarTheme.colors.secondaryContainer else SolarTheme.colors.surfaceVariant,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    Icon(
-                        imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                        contentDescription = null,
-                        tint = if (isPositive) OceanAzure else SolarTheme.colors.textSecondary,
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = subBadge,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isPositive) OceanAzure else SolarTheme.colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                            contentDescription = null,
+                            tint = if (isPositive) OceanAzure else SolarTheme.colors.textSecondary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = subBadge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isPositive) OceanAzure else SolarTheme.colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -509,13 +519,18 @@ fun IncreaseChip(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
-    visibleMillis: Long = 12_000L
+    visibleMillis: Long = 12_000L,
+    compact: Boolean = false,
+    triggerKey: Any? = text
 ) {
-    // Re-keyed on text so a new increase shows the chip again.
-    var visible by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(true) }
-    androidx.compose.runtime.LaunchedEffect(text) {
-        kotlinx.coroutines.delay(visibleMillis)
-        visible = false
+    // Re-keyed on triggerKey so a new increase shows the chip again even if text matches.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var visible by androidx.compose.runtime.remember(triggerKey) { androidx.compose.runtime.mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(lifecycleOwner, triggerKey) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            kotlinx.coroutines.delay(visibleMillis)
+            visible = false
+        }
     }
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
@@ -528,12 +543,16 @@ fun IncreaseChip(
             shape = RoundedCornerShape(999.dp)
         ) {
             Text(
-                text = "▲ $text",
-                fontSize = 10.sp,
+                text = "▲$text",
+                fontSize = if (compact) 7.5.sp else 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = color,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                softWrap = false,
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 3.5.dp else 5.dp,
+                    vertical = if (compact) 1.dp else 1.5.dp
+                )
             )
         }
     }

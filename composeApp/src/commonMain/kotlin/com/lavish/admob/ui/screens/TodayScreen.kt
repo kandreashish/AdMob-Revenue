@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -62,7 +63,9 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.Info
 import com.lavish.admob.ui.components.IncreaseChip
@@ -93,14 +96,17 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import com.lavish.admob.data.AdMobApiClient
 import com.lavish.admob.model.AccountSummary
 import com.lavish.admob.model.APP_VERSION
 import com.lavish.admob.model.AppMonetization
+import com.lavish.admob.model.MetricIncreaseSnapshot
 import com.lavish.admob.model.TimeRange
 import com.lavish.admob.theme.BorderSubtle
 import com.lavish.admob.theme.BotanicalGreen
@@ -142,6 +148,8 @@ fun TodayScreen(
     summary: AccountSummary,
     apps: List<AppMonetization>,
     selectedRange: TimeRange,
+    reportingTimeZone: TimeZone = TimeZone.currentSystemDefault(),
+    customEndDate: LocalDate? = null,
     accountName: String = "AdDash",
     avatarUrl: String? = null,
     isRefreshing: Boolean = false,
@@ -153,42 +161,31 @@ fun TodayScreen(
     onAccountClick: () -> Unit,
     onSelectCustomRange: ((LocalDate, LocalDate) -> Unit)? = null,
     onSetDailyGoal: ((Double?) -> Unit)? = null,
-    onOpenFullScreen: (() -> Unit)? = null
+    onOpenFullScreen: (() -> Unit)? = null,
+    increaseState: MetricIncreaseSnapshot = MetricIncreaseSnapshot(),
+    onTodayDisplayed: ((TimeRange, AccountSummary, List<AppMonetization>) -> Unit)? = null,
+    onDismissIncreaseChips: ((TimeRange, Long) -> Unit)? = null
 ) {
     var showCustomDateDialog by remember { mutableStateOf(false) }
     var showSetGoalDialog by remember { mutableStateOf(false) }
 
-    // --- Increase tracking: compare each refresh against the previous values for this range ---
-    var baseline by remember(selectedRange) { mutableStateOf<AccountSummary?>(null) }
-    var previous by remember(selectedRange) { mutableStateOf<AccountSummary?>(null) }
-    var baselineApps by remember(selectedRange) { mutableStateOf<Map<String, Double>?>(null) }
-    var previousApps by remember(selectedRange) { mutableStateOf<Map<String, Double>?>(null) }
+    // --- Increase state is owned by AdMobRepository so restarts, splash, and tab switches preserve it ---
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val activeIncrease = increaseState.takeIf { it.range == selectedRange }
+    val prev = activeIncrease?.previousSummary
+    val prevApps = activeIncrease?.previousAppRevenues
+    val showIncreaseChips = activeIncrease?.shouldShowChips == true
+    val increaseRevision = activeIncrease?.revision ?: 0L
     var infoMetric by remember { mutableStateOf<HomeMetric?>(null) }
-    val latestSummary by rememberUpdatedState(summary)
-    val latestApps by rememberUpdatedState(apps)
     var lastSyncedAt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(summary, isRefreshing) {
         if (!isRefreshing) lastSyncedAt = currentTimeLabel()
     }
-    // After a range switch, wait for the new range's data to settle before taking a baseline
-    LaunchedEffect(selectedRange, isRefreshing) {
-        if (!isRefreshing && baseline == null) {
-            delay(1000)
-            baseline = latestSummary
-            baselineApps = latestApps.associate { it.id to it.todayRevenue }
+    LaunchedEffect(lifecycleOwner, selectedRange, summary, apps, increaseRevision) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            onTodayDisplayed?.invoke(selectedRange, summary, apps)
         }
     }
-    LaunchedEffect(summary, apps, isRefreshing) {
-        val b = baseline ?: return@LaunchedEffect
-        if (!isRefreshing && summary != b) {
-            previous = b
-            baseline = summary
-            previousApps = baselineApps
-            baselineApps = apps.associate { it.id to it.todayRevenue }
-        }
-    }
-    val prev = previous
-    val prevApps = previousApps
 
     infoMetric?.let { metric ->
         MetricInfoDialog(
@@ -285,6 +282,10 @@ fun TodayScreen(
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
+                        val nowDateTime = remember(targetSummary.todayRevenue, selectedRange) {
+                            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                        }
+                        val isDaytime = isDaytimeHour(nowDateTime.hour)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -295,9 +296,9 @@ fun TodayScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.WbSunny,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFDD663),
+                                    imageVector = if (isDaytime) Icons.Default.WbSunny else Icons.Default.DarkMode,
+                                    contentDescription = if (isDaytime) "Daytime" else "Nighttime",
+                                    tint = if (isDaytime) Color(0xFFFDD663) else Color(0xFFAECBFA),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
@@ -388,8 +389,15 @@ fun TodayScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            HomeMetric.REVENUE.increaseText(prev, targetSummary)?.let {
-                                IncreaseChip(text = it, color = Color(0xFF81C995), modifier = Modifier.padding(start = 6.dp))
+                            if (showIncreaseChips) {
+                                HomeMetric.REVENUE.increaseText(prev, targetSummary)?.let {
+                                    IncreaseChip(
+                                        text = it,
+                                        color = Color(0xFF81C995),
+                                        triggerKey = it to increaseRevision,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
@@ -402,6 +410,121 @@ fun TodayScreen(
                                     .clickable { infoMetric = HomeMetric.REVENUE }
                                     .padding(3.dp)
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Period-scoped Estimated Earnings Pace (strictly from the selected range's own earnings)
+                        val accountNow = remember(targetSummary.todayRevenue, selectedRange, reportingTimeZone) {
+                            Clock.System.now().toLocalDateTime(reportingTimeZone)
+                        }
+                        val pace = remember(targetSummary.todayRevenue, targetSummary.periodDays, selectedRange, customEndDate, accountNow) {
+                            computeEstimatedEarningsPace(
+                                summary = targetSummary,
+                                selectedRange = selectedRange,
+                                accountNow = accountNow,
+                                customEndDate = customEndDate
+                            )
+                        }
+                        Surface(
+                            color = Color.White.copy(alpha = 0.09f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = if (pace.isEstimated) Color(0xFFFDD663).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (pace.isEstimated) "ESTIMATED" else "FINALIZED",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp,
+                                            color = if (pace.isEstimated) Color(0xFFFDD663) else Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = pace.caption,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = pace.primaryLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White.copy(alpha = 0.75f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        val prefix = if (pace.isEstimated) "~" else ""
+                                        AnimatedNumberText(
+                                            targetValue = pace.primaryAmount,
+                                            formatter = { "$prefix${targetSummary.currencySymbol}${formatAmount(it)}" },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp)
+                                            .width(1.dp)
+                                            .height(12.dp)
+                                            .background(Color.White.copy(alpha = 0.18f))
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.End,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = pace.secondaryLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White.copy(alpha = 0.75f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        AnimatedNumberText(
+                                            targetValue = pace.secondaryAmount,
+                                            formatter = { "${targetSummary.currencySymbol}${formatAmount(it)}${pace.secondarySuffix}" },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFFDD663),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -516,7 +639,8 @@ fun TodayScreen(
                     badgeText = if (summary.ecpm > 0) "↗ Live yield" else "No imps",
                     badgeBg = if (summary.ecpm > 0) SolarTheme.colors.successContainer else SolarTheme.colors.surfaceVariant,
                     badgeColor = if (summary.ecpm > 0) SolarTheme.colors.onSuccessContainer else SolarTheme.colors.textSecondary,
-                    increaseText = HomeMetric.ECPM.increaseText(prev, summary),
+                    increaseText = if (showIncreaseChips) HomeMetric.ECPM.increaseText(prev, summary) else null,
+                    increaseTriggerKey = increaseRevision,
                     icon = Icons.Outlined.Info,
                     onClick = { infoMetric = HomeMetric.ECPM },
                     modifier = Modifier.weight(1f)
@@ -542,7 +666,8 @@ fun TodayScreen(
                     } else {
                         SolarTheme.colors.textSecondary
                     },
-                    increaseText = HomeMetric.IMPRESSIONS.increaseText(prev, summary),
+                    increaseText = if (showIncreaseChips) HomeMetric.IMPRESSIONS.increaseText(prev, summary) else null,
+                    increaseTriggerKey = increaseRevision,
                     icon = Icons.Default.RemoveRedEye,
                     onClick = { infoMetric = HomeMetric.IMPRESSIONS },
                     modifier = Modifier.weight(1f)
@@ -567,7 +692,8 @@ fun TodayScreen(
                     badgeText = "${formatCompactNumber(summary.clicks)} clicks",
                     badgeBg = SolarTheme.colors.surfaceVariant,
                     badgeColor = SolarTheme.colors.textSecondary,
-                    increaseText = HomeMetric.CTR.increaseText(prev, summary),
+                    increaseText = if (showIncreaseChips) HomeMetric.CTR.increaseText(prev, summary) else null,
+                    increaseTriggerKey = increaseRevision,
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
                     onClick = { infoMetric = HomeMetric.CTR },
                     modifier = Modifier.weight(1f)
@@ -660,87 +786,100 @@ fun TodayScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    ) {
-                                        AppIcon(app = app, size = 32.dp)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    AppIcon(app = app, size = 32.dp)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        // Line 1: App name & today's revenue
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Text(
                                                 text = app.name,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = SolarTheme.colors.textPrimary,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            Spacer(modifier = Modifier.height(1.dp))
-                                            Text(
-                                                text = "${formatCompactNumber(app.totalImpressions)} imp • ${summary.currencySymbol}${formatAmount(app.avgEcpm)} eCPM",
-                                                fontSize = 11.sp,
-                                                color = SolarTheme.colors.textSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            val appIncreaseText = remember(prevApps, app.id, app.todayRevenue, summary.currencySymbol) {
-                                                val prevRev = prevApps?.get(app.id)
-                                                if (prevRev != null && app.todayRevenue - prevRev >= 0.005) {
-                                                    "+${summary.currencySymbol}${formatAmount(app.todayRevenue - prevRev)}"
-                                                } else {
-                                                    null
-                                                }
-                                            }
-                                            appIncreaseText?.let {
-                                                IncreaseChip(
-                                                    text = it,
-                                                    color = BotanicalGreen,
-                                                    modifier = Modifier.padding(end = 5.dp)
-                                                )
-                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             AnimatedNumberText(
                                                 targetValue = app.todayRevenue,
                                                 formatter = { "${summary.currencySymbol}${formatAmount(it)}" },
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = SolarTheme.colors.textPrimary
+                                                color = SolarTheme.colors.textPrimary,
+                                                maxLines = 1
                                             )
                                         }
+
                                         Spacer(modifier = Modifier.height(3.dp))
-                                        val deltaBadgeBg = if (isAppPositive) BotanicalGreenLight else CoralCrimsonLight
-                                        val deltaBadgeText = if (isAppPositive) BotanicalGreenDark else Color(0xFFC5221F)
-                                        Surface(
-                                            color = deltaBadgeBg,
-                                            shape = RoundedCornerShape(999.dp)
+
+                                        // Line 2: Impressions & eCPM parallel to increase chip + up/down delta badge
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isAppPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                                    contentDescription = null,
-                                                    tint = deltaBadgeText,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                AnimatedNumberText(
-                                                    targetValue = abs(app.deltaVsYesterday),
-                                                    formatter = { "${if (isAppPositive) "+" else "-"}${summary.currencySymbol}${formatAmount(it)}" },
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = deltaBadgeText
-                                                )
+                                            Text(
+                                                text = "${formatCompactNumber(app.totalImpressions)} imp • ${summary.currencySymbol}${formatAmount(app.avgEcpm)} eCPM",
+                                                fontSize = 11.sp,
+                                                color = SolarTheme.colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                val appIncreaseText = remember(showIncreaseChips, prevApps, app.id, app.todayRevenue, summary.currencySymbol) {
+                                                    if (!showIncreaseChips) return@remember null
+                                                    val prevRev = prevApps?.get(app.id)
+                                                    if (prevRev != null && app.todayRevenue - prevRev >= 0.005) {
+                                                        "+${summary.currencySymbol}${formatAmount(app.todayRevenue - prevRev)}"
+                                                    } else {
+                                                        null
+                                                    }
+                                                }
+                                                appIncreaseText?.let {
+                                                    IncreaseChip(
+                                                        text = it,
+                                                        color = BotanicalGreen,
+                                                        compact = true,
+                                                        triggerKey = it to increaseRevision,
+                                                        modifier = Modifier.padding(end = 4.dp)
+                                                    )
+                                                }
+                                                val deltaBadgeBg = if (isAppPositive) BotanicalGreenLight else CoralCrimsonLight
+                                                val deltaBadgeText = if (isAppPositive) BotanicalGreenDark else Color(0xFFC5221F)
+                                                Surface(
+                                                    color = deltaBadgeBg,
+                                                    shape = RoundedCornerShape(999.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isAppPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                                            contentDescription = null,
+                                                            tint = deltaBadgeText,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        AnimatedNumberText(
+                                                            targetValue = abs(app.deltaVsYesterday),
+                                                            formatter = { "${if (isAppPositive) "+" else "-"}${summary.currencySymbol}${formatAmount(it)}" },
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = deltaBadgeText,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1188,6 +1327,7 @@ private fun ElevatedKpiCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    increaseTriggerKey: Long = 0L,
     valueContent: (@Composable () -> Unit)? = null
 ) {
     Surface(
@@ -1198,7 +1338,7 @@ private fun ElevatedKpiCard(
         color = SolarTheme.colors.cardBackground,
         shape = RoundedCornerShape(12.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1222,41 +1362,47 @@ private fun ElevatedKpiCard(
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (valueContent != null) {
-                    valueContent()
-                } else {
-                    Text(
-                        text = value,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SolarTheme.colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            if (valueContent != null) {
+                valueContent()
+            } else {
+                Text(
+                    text = value,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SolarTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(5.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 increaseText?.let {
                     IncreaseChip(
                         text = it,
                         color = BotanicalGreen,
-                        modifier = Modifier.padding(start = 4.dp)
+                        compact = true,
+                        triggerKey = it to increaseTriggerKey
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(5.dp))
-            Surface(
-                color = badgeBg,
-                shape = RoundedCornerShape(999.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                Surface(
+                    color = badgeBg,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp)
+                    )
+                }
             }
         }
     }
@@ -1372,5 +1518,128 @@ private fun CustomDateRangePickerModal(
                 .height(480.dp)
                 .padding(top = 8.dp)
         )
+    }
+}
+
+internal fun isDaytimeHour(hour: Int): Boolean = hour in 6..17
+
+internal data class EstimatedEarningsPace(
+    val primaryLabel: String,
+    val primaryAmount: Double,
+    val secondaryLabel: String,
+    val secondaryAmount: Double,
+    val secondarySuffix: String,
+    val isEstimated: Boolean,
+    val caption: String
+)
+
+/**
+ * Computes period-scoped estimated earnings strictly from the selected [TimeRange]'s own earnings
+ * and elapsed time in the account's reporting timezone ([accountNow]).
+ */
+internal fun computeEstimatedEarningsPace(
+    summary: AccountSummary,
+    selectedRange: TimeRange,
+    accountNow: LocalDateTime,
+    customEndDate: LocalDate? = null
+): EstimatedEarningsPace {
+    val revenue = summary.todayRevenue.coerceAtLeast(0.0)
+    val elapsedHoursToday = (accountNow.hour + accountNow.minute / 60.0).coerceAtLeast(1.0)
+    val dayProgress = (elapsedHoursToday / 24.0).coerceIn(1.0 / 24.0, 1.0)
+    val daysInMonth = AdMobApiClient.daysInMonth(accountNow.date).coerceAtLeast(1)
+
+    return when (selectedRange) {
+        TimeRange.TODAY -> {
+            val estToday = revenue / dayProgress
+            val hourlyPace = revenue / elapsedHoursToday
+            EstimatedEarningsPace(
+                primaryLabel = "Est. Today",
+                primaryAmount = estToday,
+                secondaryLabel = "Pace",
+                secondaryAmount = hourlyPace,
+                secondarySuffix = "/hr",
+                isEstimated = true,
+                caption = "Projected from today's pace"
+            )
+        }
+        TimeRange.THIS_MONTH -> {
+            val elapsedDays = ((accountNow.day - 1) + dayProgress).coerceAtLeast(dayProgress)
+            val dailyPace = revenue / elapsedDays
+            val estMonth = dailyPace * daysInMonth
+            EstimatedEarningsPace(
+                primaryLabel = "Est. Month",
+                primaryAmount = estMonth,
+                secondaryLabel = "Daily Avg",
+                secondaryAmount = dailyPace,
+                secondarySuffix = "/d",
+                isEstimated = true,
+                caption = "Projected from month-to-date"
+            )
+        }
+        TimeRange.LAST_7_DAYS -> {
+            val elapsedDays = 6.0 + dayProgress
+            val dailyAvg = revenue / elapsedDays
+            val est7Days = dailyAvg * 7.0
+            EstimatedEarningsPace(
+                primaryLabel = "Est. 7 Days",
+                primaryAmount = est7Days,
+                secondaryLabel = "Daily Avg",
+                secondaryAmount = dailyAvg,
+                secondarySuffix = "/d",
+                isEstimated = true,
+                caption = "Projected from 7-day pace"
+            )
+        }
+        TimeRange.DAYS_30 -> {
+            val elapsedDays = 29.0 + dayProgress
+            val dailyAvg = revenue / elapsedDays
+            val est30Days = dailyAvg * 30.0
+            EstimatedEarningsPace(
+                primaryLabel = "Est. 30 Days",
+                primaryAmount = est30Days,
+                secondaryLabel = "Daily Avg",
+                secondaryAmount = dailyAvg,
+                secondarySuffix = "/d",
+                isEstimated = true,
+                caption = "Projected from 30-day pace"
+            )
+        }
+        TimeRange.YESTERDAY -> EstimatedEarningsPace(
+            primaryLabel = "Final Total",
+            primaryAmount = revenue,
+            secondaryLabel = "Hourly Avg",
+            secondaryAmount = revenue / 24.0,
+            secondarySuffix = "/hr",
+            isEstimated = false,
+            caption = "24h period complete"
+        )
+        TimeRange.CUSTOM -> {
+            val days = summary.periodDays.coerceAtLeast(1)
+            val includesToday = customEndDate == null || customEndDate >= accountNow.date
+            if (includesToday) {
+                val elapsedDays = ((days - 1) + dayProgress).coerceAtLeast(dayProgress)
+                val dailyAvg = revenue / elapsedDays
+                EstimatedEarningsPace(
+                    primaryLabel = "Est. ${days}d",
+                    primaryAmount = dailyAvg * days,
+                    secondaryLabel = "Daily Avg",
+                    secondaryAmount = dailyAvg,
+                    secondarySuffix = "/d",
+                    isEstimated = true,
+                    caption = "Projected from ${days}d pace"
+                )
+            } else {
+                val dailyAvg = revenue / days.toDouble()
+                EstimatedEarningsPace(
+                    primaryLabel = "${days}d Total",
+                    primaryAmount = revenue,
+                    secondaryLabel = "Daily Avg",
+                    secondaryAmount = dailyAvg,
+                    secondarySuffix = "/d",
+                    isEstimated = false,
+                    caption = "${days}d range complete"
+                )
+            }
+        }
     }
 }

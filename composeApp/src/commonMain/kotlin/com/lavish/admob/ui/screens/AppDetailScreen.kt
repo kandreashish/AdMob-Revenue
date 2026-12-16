@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Visibility
@@ -635,10 +636,14 @@ fun AppDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val currentHour = remember(selectedHorizon) {
+                                Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
+                            }
+                            val isDaytime = isDaytimeHour(currentHour)
                             Icon(
-                                imageVector = Icons.Default.WbSunny,
-                                contentDescription = null,
-                                tint = SolarAmber,
+                                imageVector = if (isDaytime) Icons.Default.WbSunny else Icons.Default.DarkMode,
+                                contentDescription = if (isDaytime) "Daytime" else "Nighttime",
+                                tint = if (isDaytime) SolarAmber else Color(0xFFAECBFA),
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

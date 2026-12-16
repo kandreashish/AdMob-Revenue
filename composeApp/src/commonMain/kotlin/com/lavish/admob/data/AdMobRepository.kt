@@ -8,6 +8,7 @@ import com.lavish.admob.model.AppMonetization
 import com.lavish.admob.model.AutoRefreshInterval
 import com.lavish.admob.model.BackgroundSyncInterval
 import com.lavish.admob.model.HourlyLogEntry
+import com.lavish.admob.model.PastPayout
 import com.lavish.admob.model.SyncLogStatus
 import com.lavish.admob.model.ThemeMode
 import com.lavish.admob.model.TimeRange
@@ -21,9 +22,13 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import com.lavish.admob.model.MetricIncreaseSnapshot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -68,6 +73,9 @@ class AdMobRepository(
         private const val KEY_BACKGROUND_SYNC_INTERVAL_MINUTES = "solarad_background_sync_interval_minutes"
         private const val KEY_HOURLY_LOGS = "solarad_hourly_logs"
         private const val KEY_HIDDEN_APP_IDS = "solarad_hidden_app_ids"
+        private const val KEY_LAST_SEEN_TODAY_DATE = "solarad_last_seen_today_date"
+        private const val KEY_LAST_SEEN_TODAY_SUMMARY = "solarad_last_seen_today_summary"
+        private const val KEY_LAST_SEEN_TODAY_APPS = "solarad_last_seen_today_apps"
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -87,6 +95,15 @@ class AdMobRepository(
             json.decodeFromString<T>(raw)
         } catch (_: Exception) {
             default()
+        }
+    }
+
+    private inline fun <reified T> loadCachedObjectOrNull(key: String): T? {
+        val raw = settings?.getStringOrNull(key) ?: return null
+        return try {
+            json.decodeFromString<T>(raw)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -156,8 +173,10 @@ class AdMobRepository(
     /** Bumped on logout so in-flight fetches from the previous session are discarded. */
     @kotlin.concurrent.Volatile private var sessionGeneration: Int = 0
 
-    private fun reportingTimeZone(): TimeZone =
+    fun reportingTimeZone(): TimeZone =
         reportingTimeZoneId?.let { runCatching { TimeZone.of(it) }.getOrNull() } ?: TimeZone.currentSystemDefault()
+
+    fun currentCustomEndDate(): kotlinx.datetime.LocalDate? = customEndDate
 
     fun accountToday(): LocalDate {
         return Clock.System.now().toLocalDateTime(reportingTimeZone()).date
@@ -196,7 +215,8 @@ class AdMobRepository(
     val customDailyGoal: StateFlow<Double?> = _customDailyGoal.asStateFlow()
 
     private val _accountSummary = MutableStateFlow(
-        loadCachedObject<AccountSummary>(KEY_CACHE_SUMMARY) { createEmptySummary() }
+        loadCachedObjectOrNull<AccountSummary>(KEY_CACHE_TODAY_SUMMARY)
+            ?: loadCachedObject<AccountSummary>(KEY_CACHE_SUMMARY) { createEmptySummary() }
     )
     val accountSummary: StateFlow<AccountSummary> = _accountSummary.asStateFlow()
 
@@ -255,6 +275,36 @@ class AdMobRepository(
 
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
+
+    private data class RangeIncreaseState(
+        val baselineSummary: AccountSummary,
+        val baselineAppRevenues: Map<String, Double>,
+        val previousSummary: AccountSummary? = null,
+        val previousAppRevenues: Map<String, Double> = emptyMap(),
+        val revision: Long = 0L,
+        val dismissedRevision: Long = 0L,
+        val acknowledged: Boolean = false,
+        val customStart: LocalDate? = null,
+        val customEnd: LocalDate? = null
+    ) {
+        fun toSnapshot(range: TimeRange): MetricIncreaseSnapshot = MetricIncreaseSnapshot(
+            range = range,
+            previousSummary = previousSummary,
+            previousAppRevenues = previousAppRevenues,
+            revision = revision,
+            dismissedRevision = dismissedRevision
+        )
+    }
+
+    private data class IncreaseBook(
+        val activeRange: TimeRange = TimeRange.TODAY,
+        val trackers: Map<TimeRange, RangeIncreaseState> = emptyMap(),
+        val nextRevision: Long = 1L
+    ) {
+        fun activeSnapshot(): MetricIncreaseSnapshot =
+            trackers[activeRange]?.toSnapshot(activeRange)
+                ?: MetricIncreaseSnapshot(range = activeRange)
+    }
 
     val hasOfflineCache: Boolean
         get() = cachedReportRows.isNotEmpty() || _allApps.value.isNotEmpty()
@@ -403,10 +453,107 @@ class AdMobRepository(
     @kotlin.concurrent.Volatile private var refreshJob: kotlinx.coroutines.Job? = null
     @kotlin.concurrent.Volatile private var pendingCacheClearJob: kotlinx.coroutines.Job? = null
     @kotlin.concurrent.Volatile private var lastSnapshotSignature: String? = null
+    @kotlin.concurrent.Volatile private var computedSummaryRange: TimeRange = TimeRange.TODAY
+    @kotlin.concurrent.Volatile private var hasRecomputedFromRows: Boolean = false
+    @kotlin.concurrent.Volatile private var lastPersistedSeenKey: String? = null
     private var customStartDate: kotlinx.datetime.LocalDate? = null
     private var customEndDate: kotlinx.datetime.LocalDate? = null
 
+    private val _increaseBook = MutableStateFlow(IncreaseBook())
+    private val _metricIncrease = MutableStateFlow(MetricIncreaseSnapshot())
+    val metricIncrease: StateFlow<MetricIncreaseSnapshot> = _metricIncrease.asStateFlow()
+    private val autoDismissJobs = mutableMapOf<TimeRange, Pair<Long, Job>>()
+
+    private inline fun mutateIncreaseBook(crossinline transform: (IncreaseBook) -> IncreaseBook) {
+        _increaseBook.update(transform)
+        _metricIncrease.update { _increaseBook.value.activeSnapshot() }
+    }
+
+    private fun metricsDiffer(a: AccountSummary, b: AccountSummary): Boolean =
+        a.todayRevenue != b.todayRevenue ||
+            a.ecpm != b.ecpm ||
+            a.impressions != b.impressions ||
+            a.ctr != b.ctr ||
+            a.clicks != b.clicks ||
+            a.currencyCode != b.currencyCode
+
+    private fun hasMetricData(summary: AccountSummary): Boolean =
+        summary.todayRevenue > 0.0 || summary.impressions > 0 || summary.clicks > 0
+
+    private fun isSummaryFromToday(timestampMs: Long = _lastRefreshTimestampMs.value): Boolean {
+        if (timestampMs <= 0L) return false
+        val syncDate = kotlin.time.Instant.fromEpochMilliseconds(timestampMs)
+            .toLocalDateTime(reportingTimeZone()).date
+        return syncDate == accountToday()
+    }
+
+    private fun initializeIncreaseTrackingFromCache() {
+        if (!_session.value.isLoggedIn) return
+        val todayStr = accountToday().toString()
+        val savedDate = settings?.getStringOrNull(KEY_LAST_SEEN_TODAY_DATE)
+        val savedSummary = if (savedDate == todayStr) {
+            loadCachedObjectOrNull<AccountSummary>(KEY_LAST_SEEN_TODAY_SUMMARY)
+        } else {
+            null
+        }
+        val savedApps = if (savedDate == todayStr) {
+            loadCachedObjectOrNull<Map<String, Double>>(KEY_LAST_SEEN_TODAY_APPS) ?: emptyMap()
+        } else {
+            emptyMap()
+        }
+
+        val cachedToday = loadCachedObjectOrNull<AccountSummary>(KEY_CACHE_TODAY_SUMMARY)
+            ?: _accountSummary.value.takeIf { it.periodDays == 1 }
+        val cachedTodayIsFresh = isSummaryFromToday() && cachedToday != null
+        val cachedAppsMap = _allApps.value.associate { it.id to it.todayRevenue }
+        val cachedAppsAreToday = cachedTodayIsFresh && _accountSummary.value.periodDays == 1
+
+        val baselineSummary = savedSummary ?: cachedToday.takeIf { cachedTodayIsFresh }
+        val baselineApps = if (savedSummary != null) {
+            savedApps
+        } else if (cachedAppsAreToday) {
+            cachedAppsMap
+        } else {
+            emptyMap()
+        }
+
+        if (baselineSummary != null) {
+            var book = IncreaseBook(
+                activeRange = _selectedTimeRange.value,
+                trackers = mapOf(
+                    TimeRange.TODAY to RangeIncreaseState(
+                        baselineSummary = baselineSummary,
+                        baselineAppRevenues = baselineApps,
+                        acknowledged = savedSummary != null
+                    )
+                ),
+                nextRevision = 1L
+            )
+            if (savedSummary != null && cachedToday != null && cachedTodayIsFresh) {
+                val effectiveApps = if (cachedAppsAreToday && cachedAppsMap.isNotEmpty()) cachedAppsMap else savedApps
+                if (metricsDiffer(savedSummary, cachedToday) || savedApps != effectiveApps) {
+                    book = book.copy(
+                        trackers = mapOf(
+                            TimeRange.TODAY to RangeIncreaseState(
+                                baselineSummary = cachedToday,
+                                baselineAppRevenues = effectiveApps,
+                                previousSummary = savedSummary,
+                                previousAppRevenues = savedApps,
+                                revision = 1L,
+                                acknowledged = false
+                            )
+                        ),
+                        nextRevision = 2L
+                    )
+                }
+            }
+            _increaseBook.value = book
+            _metricIncrease.value = book.activeSnapshot()
+        }
+    }
+
     init {
+        initializeIncreaseTrackingFromCache()
         if (_session.value.isLoggedIn) {
             val email = _session.value.email
             val pubId = _session.value.publisherId
@@ -580,6 +727,8 @@ class AdMobRepository(
             } else {
                 summary
             }
+            computedSummaryRange = range
+            hasRecomputedFromRows = true
             val todayOnly = if (range == TimeRange.TODAY) {
                 _accountSummary.value
             } else {
@@ -595,7 +744,7 @@ class AdMobRepository(
                 if (_isOffline.value) rawToday.copy(lastSyncTime = "Offline • Cached Data") else rawToday
             }
             _todaySummary.value = todayOnly
-            _allApps.value = AdMobApiClient.computeAppsMonetization(
+            val computedApps = AdMobApiClient.computeAppsMonetization(
                 rows = cachedReportRows,
                 registeredApps = cachedRegisteredApps,
                 today = today,
@@ -603,10 +752,19 @@ class AdMobRepository(
                 customStartDate = customStartDate,
                 customEndDate = customEndDate
             )
+            _allApps.value = computedApps
             _analytics.value = AdMobApiClient.computeAnalytics(
                 rows = cachedReportRows,
                 range = _selectedAnalyticsRange.value,
                 today = today
+            )
+            recordComputedRange(
+                range = range,
+                summary = _accountSummary.value,
+                apps = computedApps,
+                customStart = if (range == TimeRange.CUSTOM) customStartDate else null,
+                customEnd = if (range == TimeRange.CUSTOM) customEndDate else null,
+                fromLiveData = true
             )
         } else {
             val current = _accountSummary.value
@@ -636,6 +794,7 @@ class AdMobRepository(
                 dailyGoalProgress = progress,
                 isCustomGoal = isCustom
             )
+            computedSummaryRange = range
             val currentToday = _todaySummary.value
             val todayProgress = if (baseDaily > 0.0 && currentToday.todayRevenue > 0.0) {
                 (currentToday.todayRevenue / baseDaily).toFloat().coerceAtLeast(0f)
@@ -647,15 +806,209 @@ class AdMobRepository(
                 dailyGoalProgress = todayProgress,
                 isCustomGoal = isCustom
             )
+            recordComputedRange(
+                range = range,
+                summary = _accountSummary.value,
+                apps = _allApps.value,
+                customStart = if (range == TimeRange.CUSTOM) customStartDate else null,
+                customEnd = if (range == TimeRange.CUSTOM) customEndDate else null,
+                fromLiveData = false
+            )
         }
         if (!persist) return
         try {
-            settings?.putString(KEY_CACHE_SUMMARY, json.encodeToString(_accountSummary.value))
+            if (_selectedTimeRange.value == TimeRange.TODAY) {
+                settings?.putString(KEY_CACHE_SUMMARY, json.encodeToString(_accountSummary.value))
+                settings?.putString(KEY_CACHE_ALL_APPS, json.encodeToString(_allApps.value))
+            }
             settings?.putString(KEY_CACHE_TODAY_SUMMARY, json.encodeToString(_todaySummary.value))
-            settings?.putString(KEY_CACHE_ALL_APPS, json.encodeToString(_allApps.value))
             settings?.putString(KEY_CACHE_ANALYTICS, json.encodeToString(_analytics.value))
         } catch (_: Exception) {}
         onTodaySummaryUpdated?.invoke(_todaySummary.value, _session.value)
+    }
+
+    private fun recordComputedRange(
+        range: TimeRange,
+        summary: AccountSummary,
+        apps: List<AppMonetization>,
+        customStart: LocalDate?,
+        customEnd: LocalDate?,
+        fromLiveData: Boolean
+    ) {
+        val appMap = apps.associate { it.id to it.todayRevenue }
+        mutateIncreaseBook { book ->
+            val existing = book.trackers[range]
+            val customDatesChanged = range == TimeRange.CUSTOM &&
+                existing != null &&
+                (existing.customStart != customStart || existing.customEnd != customEnd)
+
+            if (existing == null || customDatesChanged) {
+                val canInit = if (range == TimeRange.TODAY) {
+                    fromLiveData || isSummaryFromToday()
+                } else {
+                    fromLiveData || hasMetricData(summary)
+                }
+                if (!canInit) return@mutateIncreaseBook book
+                val initial = RangeIncreaseState(
+                    baselineSummary = summary,
+                    baselineAppRevenues = appMap,
+                    acknowledged = range != TimeRange.TODAY,
+                    customStart = customStart,
+                    customEnd = customEnd
+                )
+                return@mutateIncreaseBook book.copy(
+                    trackers = book.trackers + (range to initial)
+                )
+            }
+
+            if (!metricsDiffer(existing.baselineSummary, summary) && existing.baselineAppRevenues == appMap) {
+                val updated = existing.copy(
+                    baselineSummary = summary,
+                    customStart = customStart,
+                    customEnd = customEnd
+                )
+                return@mutateIncreaseBook book.copy(
+                    trackers = book.trackers + (range to updated)
+                )
+            }
+
+            // Currency resolution on initial empty placeholder should reset baseline rather than firing a fake uptick.
+            if (!hasMetricData(existing.baselineSummary) &&
+                existing.baselineSummary.currencyCode != summary.currencyCode &&
+                existing.previousSummary == null &&
+                !existing.acknowledged
+            ) {
+                val reset = RangeIncreaseState(
+                    baselineSummary = summary,
+                    baselineAppRevenues = appMap,
+                    acknowledged = range != TimeRange.TODAY,
+                    customStart = customStart,
+                    customEnd = customEnd
+                )
+                return@mutateIncreaseBook book.copy(
+                    trackers = book.trackers + (range to reset)
+                )
+            }
+
+            val nextRev = book.nextRevision
+            val updated = if (existing.acknowledged || existing.previousSummary == null) {
+                existing.copy(
+                    previousSummary = existing.baselineSummary,
+                    previousAppRevenues = existing.baselineAppRevenues,
+                    baselineSummary = summary,
+                    baselineAppRevenues = appMap,
+                    revision = nextRev,
+                    acknowledged = false,
+                    customStart = customStart,
+                    customEnd = customEnd
+                )
+            } else {
+                // Keep accumulating against the last value the user actually saw in the foreground UI.
+                existing.copy(
+                    baselineSummary = summary,
+                    baselineAppRevenues = appMap,
+                    revision = nextRev,
+                    acknowledged = false,
+                    customStart = customStart,
+                    customEnd = customEnd
+                )
+            }
+            book.copy(
+                trackers = book.trackers + (range to updated),
+                nextRevision = nextRev + 1L
+            )
+        }
+    }
+
+    /** Marks the currently displayed [range] metrics as seen by the foreground UI and persists TODAY's baseline. */
+    fun markIncreaseBaselineSeen(
+        range: TimeRange,
+        displayedSummary: AccountSummary,
+        displayedApps: List<AppMonetization>
+    ) {
+        if (!_session.value.isLoggedIn) return
+        if (range != _selectedTimeRange.value || range != computedSummaryRange) return
+        if (range == TimeRange.TODAY && !hasRecomputedFromRows && !isSummaryFromToday()) {
+            return
+        }
+
+        val appMap = displayedApps.associate { it.id to it.todayRevenue }
+        mutateIncreaseBook { book ->
+            val existing = book.trackers[range]
+            if (existing == null) {
+                val initial = RangeIncreaseState(
+                    baselineSummary = displayedSummary,
+                    baselineAppRevenues = appMap,
+                    acknowledged = true,
+                    customStart = if (range == TimeRange.CUSTOM) customStartDate else null,
+                    customEnd = if (range == TimeRange.CUSTOM) customEndDate else null
+                )
+                return@mutateIncreaseBook book.copy(trackers = book.trackers + (range to initial))
+            }
+            if (!metricsDiffer(existing.baselineSummary, displayedSummary) && existing.baselineAppRevenues == appMap) {
+                if (existing.acknowledged) return@mutateIncreaseBook book
+                book.copy(trackers = book.trackers + (range to existing.copy(acknowledged = true)))
+            } else {
+                book
+            }
+        }
+
+        if (range == TimeRange.TODAY) {
+            val todayStr = accountToday().toString()
+            val appsKey = appMap.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+            val sig = "$todayStr|${displayedSummary.todayRevenue}|${displayedSummary.ecpm}|${displayedSummary.impressions}|${displayedSummary.ctr}|${displayedSummary.clicks}|${displayedSummary.currencyCode}|$appsKey"
+            if (sig != lastPersistedSeenKey) {
+                lastPersistedSeenKey = sig
+                try {
+                    settings?.putString(KEY_LAST_SEEN_TODAY_DATE, todayStr)
+                    settings?.putString(KEY_LAST_SEEN_TODAY_SUMMARY, json.encodeToString(displayedSummary))
+                    settings?.putString(KEY_LAST_SEEN_TODAY_APPS, json.encodeToString(appMap))
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Schedule auto-dismiss in repository scope so navigating away from Home doesn't reset the timer.
+        val activeTracker = _increaseBook.value.trackers[range]
+        if (activeTracker != null && activeTracker.revision > 0L && activeTracker.revision > activeTracker.dismissedRevision) {
+            val rev = activeTracker.revision
+            if (autoDismissJobs[range]?.first != rev) {
+                autoDismissJobs[range]?.second?.cancel()
+                val job = scope.launch {
+                    delay(12_800L)
+                    dismissIncreaseChips(range, rev)
+                }
+                autoDismissJobs[range] = rev to job
+            }
+        }
+    }
+
+    /** Hides the temporary IncreaseChip pills once their display duration finishes while keeping [previousSummary] for info dialogs. */
+    fun dismissIncreaseChips(range: TimeRange, revision: Long) {
+        if (revision <= 0L) return
+        mutateIncreaseBook { book ->
+            val existing = book.trackers[range] ?: return@mutateIncreaseBook book
+            if (existing.revision != revision || existing.dismissedRevision >= revision) {
+                return@mutateIncreaseBook book
+            }
+            book.copy(trackers = book.trackers + (range to existing.copy(dismissedRevision = revision)))
+        }
+    }
+
+    /** Test helper: applies report rows directly through the production recomputation + cache pipeline. */
+    internal fun applyReportRowsForTest(
+        rows: List<AdMobReportRow>,
+        registeredApps: List<AppMonetization> = emptyList(),
+        persist: Boolean = true,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds()
+    ) {
+        cachedReportRows = rows
+        if (registeredApps.isNotEmpty()) cachedRegisteredApps = registeredApps
+        _reportRows.value = rows
+        _lastRefreshTimestampMs.value = nowMs
+        recomputeSummaryNow(persist = persist)
+        if (persist) {
+            settings?.putLong(KEY_CACHE_TIMESTAMP, nowMs)
+        }
     }
 
     fun recordRefreshTimestamp() {
@@ -1149,7 +1502,17 @@ class AdMobRepository(
             remove(KEY_REPORT_PREFERENCES)
             remove(KEY_HOURLY_LOGS)
             remove(KEY_HIDDEN_APP_IDS)
+            remove(KEY_LAST_SEEN_TODAY_DATE)
+            remove(KEY_LAST_SEEN_TODAY_SUMMARY)
+            remove(KEY_LAST_SEEN_TODAY_APPS)
         }
+        lastPersistedSeenKey = null
+        computedSummaryRange = TimeRange.TODAY
+        hasRecomputedFromRows = false
+        autoDismissJobs.values.forEach { it.second.cancel() }
+        autoDismissJobs.clear()
+        _increaseBook.value = IncreaseBook()
+        _metricIncrease.value = MetricIncreaseSnapshot()
         _hiddenAppIds.value = emptySet()
         _hourlyLogs.value = emptyList()
         _customDailyGoal.value = null
@@ -1187,6 +1550,19 @@ class AdMobRepository(
             if (customStart != null && customEnd != null) {
                 tracker.trackCustomDateRangeApplied(customStart.toString(), customEnd.toString())
             }
+        }
+        mutateIncreaseBook { book ->
+            val updatedTrackers = if (range == TimeRange.CUSTOM) {
+                val existingCustom = book.trackers[TimeRange.CUSTOM]
+                if (existingCustom != null && (existingCustom.customStart != customStartDate || existingCustom.customEnd != customEndDate)) {
+                    book.trackers - TimeRange.CUSTOM
+                } else {
+                    book.trackers
+                }
+            } else {
+                book.trackers
+            }
+            book.copy(activeRange = range, trackers = updatedTrackers)
         }
         tracker.trackTimeRangeChanged("Today Dashboard", range.name, prevRange)
         recomputeSummary()

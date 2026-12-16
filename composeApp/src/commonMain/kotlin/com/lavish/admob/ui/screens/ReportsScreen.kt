@@ -8,10 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,8 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -358,11 +362,16 @@ fun ReportsScreen(
                     val barLabels = remember(series, currencySymbol) {
                         series.map { formatCompactMetric(chartMetric, it.second, currencySymbol) }
                     }
-                    BarChart(barValues, barLabels, Modifier.fillMaxWidth().height(160.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(series.first().first.substringBeforeLast(","), fontSize = 10.sp, color = SolarTheme.colors.textSecondary)
-                        Text(series.last().first.substringBeforeLast(","), fontSize = 10.sp, color = SolarTheme.colors.textSecondary)
+                    val dateLabels = remember(series) {
+                        series.map { it.first.substringBeforeLast(",") }
                     }
+                    val yAxisLabels = remember(barValues, chartMetric, currencySymbol) {
+                        val maxVal = barValues.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                        (0..3).map { i ->
+                            formatCompactMetric(chartMetric, maxVal * (3 - i) / 3.0, currencySymbol)
+                        }
+                    }
+                    BarChart(barValues, barLabels, dateLabels, yAxisLabels, Modifier.fillMaxWidth().height(188.dp))
                 } else {
                     val max = remember(series) { series.maxOf { it.second }.takeIf { it > 0 } ?: 1.0 }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -745,43 +754,115 @@ private fun Card(padding: Dp = 12.dp, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BarChart(values: List<Double>, labels: List<String>, modifier: Modifier) {
+private fun BarChart(
+    values: List<Double>,
+    labels: List<String>,
+    dateLabels: List<String>,
+    yAxisLabels: List<String>,
+    modifier: Modifier
+) {
     val barColor = SolarAmber
     val gridColor = SolarTheme.colors.borderSubtle
     val labelColor = SolarTheme.colors.textSecondary
     val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val labelStyle = TextStyle(fontSize = 9.sp, color = labelColor)
-    val sampleW = remember(labels, labelColor) { measurer.measure(labels.maxByOrNull { it.length } ?: "", labelStyle).size.width }
     val measured = remember(labels, labelColor) { labels.map { measurer.measure(it, labelStyle) } }
-    Canvas(modifier) {
-        val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
-        val n0 = values.size.coerceAtLeast(1)
-        val slot0 = size.width / n0
-        // Label every bar when they fit; otherwise label every k-th bar plus the peak
-        val step = if (sampleW <= 0) 1 else kotlin.math.ceil((sampleW + 4f) / slot0).toInt().coerceAtLeast(1)
-        val peak = values.indices.maxByOrNull { values[it] } ?: -1
-        val topPad = 14.dp.toPx()
-        val chartH = size.height - topPad
-        for (i in 0..3) {
-            val y = topPad + chartH * i / 3f
-            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+    val measuredDates = remember(dateLabels, labelColor) { dateLabels.map { measurer.measure(it, labelStyle) } }
+    val measuredY = remember(yAxisLabels, labelColor) { yAxisLabels.map { measurer.measure(it, labelStyle) } }
+    val scrollState = rememberScrollState()
+    val minSlotWidth = 46.dp
+
+    val maxLabelH = measured.maxOfOrNull { it.size.height }?.toFloat() ?: 0f
+    val maxDateH = measuredDates.maxOfOrNull { it.size.height }?.toFloat() ?: 0f
+    val yAxisWidth = with(density) {
+        val maxYW = measuredY.maxOfOrNull { it.size.width } ?: 0
+        (maxYW.toDp() + 8.dp).coerceAtLeast(28.dp)
+    }
+
+    Row(modifier) {
+        // Pinned Y-axis labels on the left so they stay visible while scrolling horizontally.
+        Canvas(Modifier.width(yAxisWidth).fillMaxHeight()) {
+            val labelGap = 2.dp.toPx()
+            val topPad = (maxLabelH + labelGap).coerceAtLeast(14.dp.toPx())
+            val bottomPad = if (maxDateH > 0f) maxDateH + 6.dp.toPx() else 0f
+            val baselineY = (size.height - bottomPad).coerceAtLeast(topPad + 1f)
+            val chartH = (baselineY - topPad).coerceAtLeast(1f)
+            val rightPad = 6.dp.toPx()
+
+            for (i in 0..3) {
+                val layout = measuredY.getOrNull(i) ?: continue
+                val yLine = topPad + chartH * i / 3f
+                val lw = layout.size.width.toFloat()
+                val lh = layout.size.height.toFloat()
+                val x = (size.width - rightPad - lw).coerceAtLeast(0f)
+                val y = (yLine - lh / 2f).coerceIn(0f, (size.height - lh).coerceAtLeast(0f))
+                drawText(layout, topLeft = Offset(x, y))
+            }
         }
-        val n = values.size.coerceAtLeast(1)
-        val slot = size.width / n
-        val barW = (slot * 0.7f).coerceAtLeast(1f)
-        values.forEachIndexed { i, v ->
-            val h = (v / max * chartH).toFloat()
-            drawRoundRect(
-                color = barColor,
-                topLeft = Offset(i * slot + (slot - barW) / 2f, size.height - h),
-                size = Size(barW, h),
-                cornerRadius = CornerRadius(minOf(barW / 2f, 6f))
-            )
-            val showLabel = v > 0 && (i == peak || (i % step == 0 && (peak < 0 || kotlin.math.abs(i - peak) >= step)))
-            if (showLabel) {
-                val layout = measured.getOrNull(i) ?: return@forEachIndexed
-                val x = (i * slot + slot / 2f - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
-                drawText(layout, topLeft = Offset(x, size.height - h - layout.size.height - 2f))
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            val count = values.size.coerceAtLeast(1)
+            val contentWidth = (minSlotWidth * count).coerceAtLeast(maxWidth)
+            Box(Modifier.fillMaxSize().horizontalScroll(scrollState)) {
+                Canvas(Modifier.width(contentWidth).fillMaxSize()) {
+                    val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                    val peak = values.indices.maxByOrNull { values[it] } ?: -1
+                    val labelGap = 2.dp.toPx()
+                    // Reserve enough headroom for the tallest value label so peak bars never clip at the top.
+                    val topPad = (maxLabelH + labelGap).coerceAtLeast(14.dp.toPx())
+                    val bottomPad = if (maxDateH > 0f) maxDateH + 6.dp.toPx() else 0f
+                    val baselineY = (size.height - bottomPad).coerceAtLeast(topPad + 1f)
+                    val chartH = (baselineY - topPad).coerceAtLeast(1f)
+                    for (i in 0..3) {
+                        val y = topPad + chartH * i / 3f
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    }
+                    val slot = size.width / count
+                    val barW = (slot * 0.6f).coerceIn(1f, 32.dp.toPx())
+                    val barHeights = FloatArray(values.size) { i -> (values[i] / max * chartH).toFloat() }
+                    values.forEachIndexed { i, _ ->
+                        val h = barHeights[i]
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(i * slot + (slot - barW) / 2f, baselineY - h),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(minOf(barW / 2f, 6f))
+                        )
+                    }
+                    // Label the peak bar first, then every non-zero bar whose label doesn't overlap an existing one.
+                    val hPad = 2.dp.toPx()
+                    val vPad = 1.dp.toPx()
+                    val placed = ArrayList<Rect>(values.size)
+                    val order = buildList(values.size) {
+                        if (peak >= 0) add(peak)
+                        for (i in values.indices) if (i != peak) add(i)
+                    }
+                    for (i in order) {
+                        if (values[i] <= 0) continue
+                        val layout = measured.getOrNull(i) ?: continue
+                        val lw = layout.size.width.toFloat()
+                        val lh = layout.size.height.toFloat()
+                        val x = (i * slot + slot / 2f - lw / 2f).coerceIn(0f, (size.width - lw).coerceAtLeast(0f))
+                        val y = (baselineY - barHeights[i] - lh - labelGap).coerceAtLeast(0f)
+                        val box = Rect(x - hPad, y - vPad, x + lw + hPad, y + lh + vPad)
+                        if (placed.any { it.overlaps(box) }) continue
+                        placed.add(box)
+                        drawText(layout, topLeft = Offset(x, y))
+                    }
+                    // Draw X-axis date labels under each bar, skipping any that would overlap.
+                    val dateY = baselineY + 4.dp.toPx()
+                    var lastDateRight = Float.NEGATIVE_INFINITY
+                    val dateGap = 4.dp.toPx()
+                    for (i in dateLabels.indices) {
+                        val layout = measuredDates.getOrNull(i) ?: continue
+                        val lw = layout.size.width.toFloat()
+                        val x = (i * slot + slot / 2f - lw / 2f).coerceIn(0f, (size.width - lw).coerceAtLeast(0f))
+                        if (x < lastDateRight + dateGap) continue
+                        lastDateRight = x + lw
+                        drawText(layout, topLeft = Offset(x, dateY))
+                    }
+                }
             }
         }
     }

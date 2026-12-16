@@ -442,10 +442,13 @@ fun App(
                                 val allApps by repository.allApps.collectAsState()
                                 val selectedRange by repository.selectedTimeRange.collectAsState()
                                 val hiddenAppIds by repository.hiddenAppIds.collectAsState()
+                                val metricIncrease by repository.metricIncrease.collectAsState()
                                 TodayScreen(
                                     summary = summary,
                                     apps = allApps,
                                     selectedRange = selectedRange,
+                                    reportingTimeZone = repository.reportingTimeZone(),
+                                    customEndDate = repository.currentCustomEndDate(),
                                     accountName = currentAccountName,
                                     avatarUrl = session.avatarUrl,
                                     isRefreshing = isRefreshing,
@@ -476,6 +479,13 @@ fun App(
                                             )
                                         )
                                         isFullScreenTodayVisible = true
+                                    },
+                                    increaseState = metricIncrease,
+                                    onTodayDisplayed = { range, displayedSummary, displayedApps ->
+                                        repository.markIncreaseBaselineSeen(range, displayedSummary, displayedApps)
+                                    },
+                                    onDismissIncreaseChips = { range, revision ->
+                                        repository.dismissIncreaseChips(range, revision)
                                     }
                                 )
                             }
