@@ -404,11 +404,23 @@ fun App(
                     )
                 }
             ) { paddingValues ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = paddingValues.calculateTopPadding())
-                ) {
+                val statusBarBg = if (currentTab == NavigationTab.TODAY) {
+                    SolarTheme.colors.surface
+                } else {
+                    SolarTheme.colors.background
+                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(paddingValues.calculateTopPadding())
+                            .background(statusBarBg)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = paddingValues.calculateTopPadding())
+                    ) {
                     val currentAccountName = remember(session.userName) { session.userName.ifBlank { "My" } + "'s AdMob" }
 
                     IosPullToRefreshBox(
@@ -672,6 +684,7 @@ fun App(
                             }
                         }
                     }
+                }
                 }
             }
 
