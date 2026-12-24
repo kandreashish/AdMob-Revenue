@@ -219,13 +219,13 @@ object ReportEngine {
 
     /** Lines behind [chartSeries] (same order), so the UI can show icons for app rows. */
     fun chartLines(result: ReportResult, metric: ReportMetric): List<ReportLine> =
-        if (result.query.dimensions == listOf(ReportDimension.DATE)) result.lines.sortedBy { it.key }
+        if (result.query.dimensions == listOf(ReportDimension.DATE)) result.lines.sortedByDescending { it.key }
         else result.lines.sortedByDescending { it.totals.value(metric) }.take(8)
 
-    /** Date-ordered series for the chart (always chronological, independent of table sort). */
+    /** Date-ordered series for the chart (newest day first, independent of table sort). */
     fun chartSeries(result: ReportResult, metric: ReportMetric): List<Pair<String, Double>> {
         val lines = if (result.query.dimensions == listOf(ReportDimension.DATE)) {
-            result.lines.sortedBy { it.key }
+            result.lines.sortedByDescending { it.key }
         } else {
             result.lines.sortedByDescending { it.totals.value(metric) }.take(8)
         }
