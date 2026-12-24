@@ -54,6 +54,20 @@ class ReportEngineTest {
     }
 
     @Test
+    fun dateChartOrdersNewestFirstRegardlessOfTableSort() {
+        val ascQuery = ReportQuery(ReportDateRange.LAST_7_DAYS, ReportDimension.DATE, sortDescending = false)
+        val r = ReportEngine.run(rows, ascQuery, today)
+        assertEquals("20261115", r.lines.first().key)
+        val chartLines = ReportEngine.chartLines(r, ReportMetric.EARNINGS)
+        val chartSeries = ReportEngine.chartSeries(r, ReportMetric.EARNINGS)
+        assertEquals(
+            listOf("20261121", "20261120", "20261119", "20261118", "20261117", "20261116", "20261115"),
+            chartLines.map { it.key }
+        )
+        assertEquals(chartLines.map { it.label to it.totals.earnings }, chartSeries)
+    }
+
+    @Test
     fun matchRateAndFilters() {
         val r = ReportEngine.run(rows, ReportQuery(ReportDateRange.LAST_7_DAYS, ReportDimension.FORMAT, formatFilter = "BANNER"), today)
         assertEquals(2200L, r.totals.matchedRequests)
