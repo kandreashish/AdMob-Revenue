@@ -24,6 +24,7 @@ val releaseKeystorePath = findProp("release.keystore.path", "RELEASE_KEYSTORE_PA
 val releaseKeystorePassword = findProp("release.keystore.password", "RELEASE_KEYSTORE_PASSWORD")
 val releaseKeyAlias = findProp("release.key.alias", "RELEASE_KEY_ALIAS")
 val releaseKeyPassword = findProp("release.key.password", "RELEASE_KEY_PASSWORD")
+val debugKeystorePath = findProp("debug.keystore.path", "DEBUG_KEYSTORE_PATH")
 
 android {
     namespace = "com.lavish.admob.android"
@@ -41,6 +42,17 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            if (!debugKeystorePath.isNullOrBlank()) {
+                val f = file(debugKeystorePath)
+                if (f.exists()) {
+                    storeFile = f
+                    storePassword = "android"
+                    keyAlias = "androiddebugkey"
+                    keyPassword = "android"
+                }
+            }
+        }
         create("release") {
             if (!releaseKeystorePath.isNullOrBlank() &&
                 !releaseKeystorePassword.isNullOrBlank() &&

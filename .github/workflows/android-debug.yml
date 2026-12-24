@@ -54,16 +54,33 @@ jobs:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "${ANDROID_DEBUG_KEYSTORE_BASE64:-}" ]; then
-            mkdir -p "$HOME/.android"
-            echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Restored CI debug keystore from ANDROID_DEBUG_KEYSTORE_BASE64"
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+            KEYSTORE_PATH="${RUNNER_TEMP}/ci-debug.keystore"
+            echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias androiddebugkey -storepass android -keypass android)"
+            echo "$CERT_INFO" | grep -E "SHA1:|SHA256:"
+            EXPECTED_SHA1="$(echo "$CERT_INFO" | grep 'SHA1:' | head -n 1 | sed 's/.*SHA1: //' | tr -d ': \r\n' | tr '[:upper:]' '[:lower:]')"
+            echo "EXPECTED_SHA1=$EXPECTED_SHA1" >> "$GITHUB_ENV"
+            echo "Restored CI debug keystore to $KEYSTORE_PATH (expected SHA-1: $EXPECTED_SHA1)"
           else
             echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 secret not set; falling back to auto-generated debug keystore (Google Sign-In may fail)."
           fi
 
       - name: Build Android Debug APK
         run: ./gradlew :androidApp:assembleDebug --no-daemon
+
+      - name: Verify APK Signing Certificate
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          CERT_OUT="$("$APKSIGNER" verify --print-certs androidApp/build/outputs/apk/debug/androidApp-debug.apk)"
+          echo "$CERT_OUT"
+          ACTUAL_SHA1="$(echo "$CERT_OUT" | grep 'SHA-1 digest:' | head -n 1 | awk '{print $NF}' | tr '[:upper:]' '[:lower:]')"
+          echo "Actual APK SHA-1: $ACTUAL_SHA1"
+          if [ -n "${EXPECTED_SHA1:-}" ] && [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::error::APK SHA-1 ($ACTUAL_SHA1) does not match CI debug keystore SHA-1 ($EXPECTED_SHA1)!"
+            exit 1
+          fi
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
