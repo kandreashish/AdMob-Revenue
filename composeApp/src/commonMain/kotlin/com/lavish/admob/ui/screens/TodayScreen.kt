@@ -155,6 +155,7 @@ fun TodayScreen(
     isRefreshing: Boolean = false,
     isOffline: Boolean = false,
     hiddenAppIds: Set<String> = emptySet(),
+    showHeroEstimate: Boolean = true,
     onSelectRange: (TimeRange) -> Unit,
     onViewAllApps: () -> Unit,
     onSelectApp: (AppMonetization) -> Unit,
@@ -412,26 +413,27 @@ fun TodayScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        if (showHeroEstimate) {
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                        // Period-scoped Estimated Earnings Pace (strictly from the selected range's own earnings)
-                        val accountNow = remember(targetSummary.todayRevenue, selectedRange, reportingTimeZone) {
-                            Clock.System.now().toLocalDateTime(reportingTimeZone)
-                        }
-                        val pace = remember(targetSummary.todayRevenue, targetSummary.periodDays, selectedRange, customEndDate, accountNow) {
-                            computeEstimatedEarningsPace(
-                                summary = targetSummary,
-                                selectedRange = selectedRange,
-                                accountNow = accountNow,
-                                customEndDate = customEndDate
-                            )
-                        }
-                        Surface(
-                            color = Color.White.copy(alpha = 0.09f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                            // Period-scoped Estimated Earnings Pace (strictly from the selected range's own earnings)
+                            val accountNow = remember(targetSummary.todayRevenue, selectedRange, reportingTimeZone) {
+                                Clock.System.now().toLocalDateTime(reportingTimeZone)
+                            }
+                            val pace = remember(targetSummary.todayRevenue, targetSummary.periodDays, selectedRange, customEndDate, accountNow) {
+                                computeEstimatedEarningsPace(
+                                    summary = targetSummary,
+                                    selectedRange = selectedRange,
+                                    accountNow = accountNow,
+                                    customEndDate = customEndDate
+                                )
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.09f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -525,6 +527,7 @@ fun TodayScreen(
                                     }
                                 }
                             }
+                        }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))

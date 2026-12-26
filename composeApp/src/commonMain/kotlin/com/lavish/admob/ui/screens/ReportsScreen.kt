@@ -819,7 +819,7 @@ private fun BarChart(
                         drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
                     }
                     val slot = size.width / count
-                    val barW = (slot * 0.6f).coerceIn(1f, 32.dp.toPx())
+                    val barW = (slot * 0.7f).coerceIn(2.dp.toPx(), 32.dp.toPx())
                     val barHeights = FloatArray(values.size) { i -> (values[i] / max * chartH).toFloat() }
                     values.forEachIndexed { i, _ ->
                         val h = barHeights[i]

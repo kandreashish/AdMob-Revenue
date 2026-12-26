@@ -54,6 +54,7 @@ class AdMobRepository(
         private const val KEY_ACCESS_TOKEN = "solarad_access_token"
         private const val KEY_AUTO_REFRESH_INTERVAL = "solarad_auto_refresh_interval"
         private const val KEY_THEME_MODE = "solarad_theme_mode"
+        private const val KEY_SHOW_HERO_ESTIMATE = "solarad_show_hero_estimate"
         private const val KEY_USER_AVATAR_URL = "solarad_user_avatar_url"
         private const val KEY_CACHE_SUMMARY = "solarad_cache_summary"
         private const val KEY_CACHE_TODAY_SUMMARY = "solarad_cache_today_summary"
@@ -326,6 +327,17 @@ class AdMobRepository(
         ThemeMode.fromString(settings?.getStringOrNull(KEY_THEME_MODE))
     )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _showHeroEstimate = MutableStateFlow(
+        settings?.getBoolean(KEY_SHOW_HERO_ESTIMATE, true) ?: true
+    )
+    val showHeroEstimate: StateFlow<Boolean> = _showHeroEstimate.asStateFlow()
+
+    fun setShowHeroEstimate(show: Boolean) {
+        if (_showHeroEstimate.value == show) return
+        _showHeroEstimate.value = show
+        settings?.putBoolean(KEY_SHOW_HERO_ESTIMATE, show)
+    }
 
     private val _backgroundSyncEnabled = MutableStateFlow(
         settings?.getBoolean(KEY_BACKGROUND_SYNC_ENABLED, true) ?: true
