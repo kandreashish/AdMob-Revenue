@@ -712,6 +712,22 @@ class AdMobRepositoryTest {
     }
 
     @Test
+    fun testShowHeroEstimatePersistence() {
+        val settings = MapSettings()
+        val repo1 = AdMobRepository(settings = settings, cacheFiles = null)
+        assertEquals(true, repo1.showHeroEstimate.value)
+
+        repo1.setShowHeroEstimate(false)
+        assertEquals(false, repo1.showHeroEstimate.value)
+
+        val repo2 = AdMobRepository(settings = settings, cacheFiles = null)
+        assertEquals(false, repo2.showHeroEstimate.value)
+
+        repo2.setShowHeroEstimate(true)
+        assertEquals(true, repo2.showHeroEstimate.value)
+    }
+
+    @Test
     fun testTodaySummaryIgnoresSelectedTimeRange() {
         val settings = MapSettings()
         val json = Json { ignoreUnknownKeys = true }

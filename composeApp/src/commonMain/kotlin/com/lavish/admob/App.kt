@@ -61,6 +61,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -454,6 +456,7 @@ fun App(
                                 val allApps by repository.allApps.collectAsState()
                                 val selectedRange by repository.selectedTimeRange.collectAsState()
                                 val hiddenAppIds by repository.hiddenAppIds.collectAsState()
+                                val showHeroEstimate by repository.showHeroEstimate.collectAsState()
                                 val metricIncrease by repository.metricIncrease.collectAsState()
                                 TodayScreen(
                                     summary = summary,
@@ -466,6 +469,7 @@ fun App(
                                     isRefreshing = isRefreshing,
                                     isOffline = isOffline,
                                     hiddenAppIds = hiddenAppIds,
+                                    showHeroEstimate = showHeroEstimate,
                                     onSelectRange = { repository.setTimeRange(it) },
                                     onViewAllApps = { navigateToTab(NavigationTab.APPS, source = "view_all_apps_link") },
                                     onSelectApp = {
@@ -736,6 +740,7 @@ private fun ProfileSettingsDialog(
 ) {
     val summary by repository.accountSummary.collectAsState()
     val themeMode by repository.themeMode.collectAsState()
+    val showHeroEstimate by repository.showHeroEstimate.collectAsState()
     val autoRefreshInterval by repository.autoRefreshInterval.collectAsState()
 
         SettingsScreenScaffold(
@@ -1033,6 +1038,57 @@ private fun ProfileSettingsDialog(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Hero Estimate Visibility Card
+                    Surface(
+                        color = SolarTheme.colors.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "HERO ESTIMATE",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SolarTheme.colors.textSecondary,
+                                        letterSpacing = 1.sp
+                                    )
+                                    Text(
+                                        text = if (showHeroEstimate) "Shown" else "Hidden",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (showHeroEstimate) BotanicalGreen else SolarTheme.colors.textSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Show estimated earnings pace inside the top hero card on Today",
+                                    fontSize = 11.sp,
+                                    color = SolarTheme.colors.textSecondary
+                                )
+                            }
+
+                            Switch(
+                                checked = showHeroEstimate,
+                                onCheckedChange = { repository.setShowHeroEstimate(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = PureWhite,
+                                    checkedTrackColor = SolarAmber
+                                )
+                            )
                         }
                     }
 
